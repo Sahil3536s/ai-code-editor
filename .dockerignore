@@ -4,6 +4,6 @@ dist-ssr
 .git
 .gitignore
 README.md
-server/node_modules
-server/.env
+backend/target
+backend/.env
 docker-compose.yml

@@ -1,0 +1,66 @@
+server:
+  port: ${PORT:3001}
+
+spring:
+  application:
+    name: codeanywhere-backend
+  autoconfigure:
+    # PostgreSQL persistence is enabled via the 'postgres' profile when a database is configured.
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized
+
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+
+  execution:
+    timeout-ms: ${EXECUTION_TIMEOUT_MS:10000}
+    max-output-bytes: ${MAX_OUTPUT_BYTES:65536}
+    max-concurrent: ${MAX_CONCURRENT:5}
+    max-queue-size: ${MAX_QUEUE_SIZE:20}
+    max-code-bytes: ${MAX_CODE_BYTES:102400}
+    max-input-bytes: ${MAX_INPUT_BYTES:8192}
+    piston-fallback-enabled: ${PISTON_FALLBACK_ENABLED:true}
+
+  docker:
+    executable: ${DOCKER_EXECUTABLE:docker}
+    memory-limit: ${MEMORY_LIMIT:128m}
+    cpu-limit: ${CPU_LIMIT:0.5}
+    pids-limit: ${PIDS_LIMIT:64}
+    max-open-files: ${MAX_OPEN_FILES:512}
+    tmpfs-size-mb: ${TMPFS_SIZE_MB:32}
+    uid: ${CONTAINER_UID:65534}
+    gid: ${CONTAINER_GID:65534}
+    temp-dir: ${DOCKER_TEMP_DIR:}
+    host-temp-dir: ${DOCKER_HOST_TEMP_DIR:}
+    pull-timeout-ms: ${DOCKER_PULL_TIMEOUT_MS:300000}
+    info-timeout-ms: ${DOCKER_INFO_TIMEOUT_MS:6000}
+
+  piston:
+    api-url: ${PISTON_API_URL:https://emkc.org/api/v2/piston/execute}
+    api-key: ${PISTON_API_KEY:}
+    timeout-ms: ${PISTON_TIMEOUT_MS:15000}
+
+  gemini:
+    api-key: ${GEMINI_API_KEY:}
+    model: ${GEMINI_MODEL:gemini-2.5-flash}
+    base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
+    timeout-ms: ${GEMINI_TIMEOUT_MS:30000}
+    max-prompt-bytes: ${GEMINI_MAX_PROMPT_BYTES:16384}
+
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    execute-per-minute: ${RATE_LIMIT_EXECUTE:15}
+    general-per-minute: ${RATE_LIMIT_GENERAL:60}
+    ai-per-minute: ${RATE_LIMIT_AI:20}

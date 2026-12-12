@@ -1,14 +1,10 @@
 import React, { useState, useEffect } from "react";
 import { Analytics } from "@vercel/analytics/react"
 import Editor from "@monaco-editor/react";
-import { GoogleGenerativeAI } from "@google/generative-ai";
 import {
   Play, Bot, Code2, Box, Folder, FileCode, X,
   ArrowLeft, Send, Sun, Moon, Loader2
 } from "lucide-react";
-
-// --- 🔴 PASTE YOUR API KEY HERE ---
-const API_KEY = "PASTE_YOUR_GEMINI_API_KEY_HERE";
 
 // --- SPLASH BUTTON COMPONENT ---
 const SplashButton = ({ children, onClick, className, style }) => {
@@ -519,7 +515,10 @@ function LangCard({ id, name, icon, onClick }) {
 // --- EDITOR PAGE ---
 function EditorPage({ langConfig, theme, toggleTheme, goBack }) {
   const [code, setCode] = useState(langConfig.code);
+  const [stdinInput, setStdinInput] = useState("");
+  const [showStdin, setShowStdin] = useState(false);
   const [output, setOutput] = useState("Ready to run...");
+  const [lastError, setLastError] = useState("");
   const [isRunning, setIsRunning] = useState(false);
   const [activeSidebar, setActiveSidebar] = useState("explorer");
   // Tracks which engine executed the last run: "docker" | "piston" | null
@@ -529,135 +528,136 @@ function EditorPage({ langConfig, theme, toggleTheme, goBack }) {
   const [aiResponse, setAiResponse] = useState("");
   const [isAiLoading, setIsAiLoading] = useState(false);
 
+  const apiBase = import.meta.env.VITE_API_BASE_URL || "";
+
   // --- RUN LOGIC ---
-  // Strategy: try the local Docker backend first (/api/execute).
-  // The backend (ExecutionService) returns a structured result:
-  //   { executionId, language, exitCode, stdout, stderr, timedOut, durationMs, engine }
-  // If the backend is unreachable OR returns { dockerUnavailable: true } (HTTP 503),
-  // we silently fall back to the Piston cloud API — existing behaviour preserved.
+  // Calls the Spring Boot backend (/api/execute), which runs code in an isolated
+  // Docker container first and automatically falls back to Piston if Docker is unavailable.
   const handleRun = async () => {
     if (isRunning) return;
 
     // React / HTML preview — unchanged
     if (langConfig.isWeb) {
       setOutput("preview");
+      setLastError("");
       setExecEngine(null);
       return;
     }
 
     setIsRunning(true);
     setOutput("Running...");
+    setLastError("");
     setExecEngine(null);
 
-    // --- Attempt 1: Docker backend ---
     try {
-      const dockerRes = await fetch("/api/execute", {
+      const execRes = await fetch(`${apiBase}/api/execute`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, language: langConfig.id, input: "" }),
-        // Abort if backend doesn't respond — keeps fallback fast
-        signal: AbortSignal.timeout(15_000),
+        body: JSON.stringify({ code, language: langConfig.id, input: stdinInput }),
+        signal: AbortSignal.timeout(30_000),
       });
 
-      const data = await dockerRes.json().catch(() => ({}));
+      const data = await execRes.json().catch(() => ({}));
 
-      // 503 with dockerUnavailable flag → fall through to Piston
-      if (dockerRes.status === 503 && data.dockerUnavailable) {
-        throw new Error("docker_unavailable");
-      }
-
-      // 400 = validation error (bad language, code too large, etc.)
-      if (dockerRes.status === 400) {
+      if (execRes.status === 400) {
         setOutput(`Error: ${data.error || "Bad request."}`);
         setExecEngine(null);
-        setIsRunning(false);
         return;
       }
 
-      if (!dockerRes.ok) {
-        setOutput(`Server error: ${data.error || dockerRes.statusText}`);
+      if (execRes.status === 429) {
+        setOutput(`Rate limit / queue busy: ${data.error || "Too many requests. Please wait a moment."}`);
         setExecEngine(null);
-        setIsRunning(false);
         return;
       }
 
-      // Success — render structured public ExecutionResult
+      if (execRes.status === 503 && data.dockerUnavailable) {
+        setOutput(`Execution unavailable: ${data.error || "Docker and Piston fallback are currently unavailable."}`);
+        setExecEngine(null);
+        return;
+      }
+
+      if (!execRes.ok) {
+        setOutput(`Server error: ${data.error || execRes.statusText}`);
+        setExecEngine(null);
+        return;
+      }
+
+      const execTime = data.durationMs ?? data.executionTime;
       let combined = "";
       if (data.success) {
-        combined = data.output || "(No output)";
-        if (data.executionTime !== undefined) {
-          combined += `\n\n✓ Finished in ${data.executionTime}ms`;
+        const outText = data.output || data.stdout || "";
+        combined = outText || "(No output)";
+        if (execTime !== undefined) {
+          combined += `\n\n✓ Finished in ${execTime}ms`;
         }
       } else {
-        // If compilation/runtime/timeout error
-        combined = data.error || data.output || "Execution failed.";
+        const errText = data.error || data.stderr || data.output || "Execution failed.";
+        combined = errText;
+        setLastError(errText);
         if (data.errorType) {
           combined += `\n\n[Error type: ${data.errorType}]`;
         }
-        if (data.executionTime !== undefined) {
-          combined += `\n\n⏱ Total time: ${data.executionTime}ms`;
+        if (execTime !== undefined) {
+          combined += `\n\n⏱ Total time: ${execTime}ms`;
         }
       }
 
       setOutput(combined);
-      setExecEngine("docker");
-      setIsRunning(false);
-      return; // ✅ Done
-
-    } catch (dockerErr) {
-      // Network error (backend not started), AbortSignal timeout, or docker_unavailable
-      // → fall through silently to Piston
-      const isFallthrough =
-        dockerErr instanceof TypeError ||
-        dockerErr.name === "TimeoutError" ||
-        dockerErr.message === "docker_unavailable";
-
-      if (!isFallthrough) {
-        setOutput(`Error: ${dockerErr.message}`);
-        setExecEngine(null);
-        setIsRunning(false);
-        return;
+      setExecEngine(data.engine || "docker");
+    } catch (err) {
+      if (err?.name === "TimeoutError") {
+        setOutput("Error: Execution request timed out waiting for the backend.");
+      } else {
+        setOutput("Error: Unable to connect to the CodeAnywhere Spring Boot backend.");
       }
-    }
-
-    // --- Attempt 2: Piston API (fallback) ---
-    try {
-      const response = await fetch("https://emkc.org/api/v2/piston/execute", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          language: langConfig.piston.lang,
-          version: langConfig.piston.ver,
-          files: [{ content: code }],
-        }),
-      });
-      const data = await response.json();
-      setOutput(data.run.output || "No output returned.");
-      setExecEngine("piston");
-    } catch {
-      setOutput("Error: Failed to connect to compiler.");
       setExecEngine(null);
     } finally {
       setIsRunning(false);
     }
   };
 
-  // --- AI LOGIC ---
-  const handleAskAI = async () => {
-    if (!aiPrompt.trim()) return;
+  // --- AI LOGIC (routed through Spring Boot /api/ai/* endpoints) ---
+  const callAiEndpoint = async (endpoint, customPrompt = null) => {
+    if (isAiLoading) return;
+    if (endpoint === "chat" && !(customPrompt ?? aiPrompt).trim()) return;
+
     setIsAiLoading(true);
+    setAiResponse("Thinking...");
     try {
-      const genAI = new GoogleGenerativeAI(API_KEY);
-      const model = genAI.getGenerativeModel({ model: "gemini-pro" });
-      const result = await model.generateContent(`Code:\n${code}\n\nQuestion: ${aiPrompt}`);
-      const response = await result.response;
-      setAiResponse(response.text());
+      const res = await fetch(`${apiBase}/api/ai/${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code,
+          language: langConfig.id,
+          prompt: (customPrompt ?? aiPrompt).trim(),
+          errorOutput: endpoint === "debug" ? lastError : undefined,
+        }),
+        signal: AbortSignal.timeout(35_000),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        setAiResponse(`Error: ${data.error || res.statusText || "Failed to reach AI service."}`);
+        return;
+      }
+      setAiResponse(data.response || "No response returned.");
+      if (endpoint === "chat") {
+        setAiPrompt("");
+      }
     } catch (error) {
-      setAiResponse("Error: Check API Key or Network.");
+      if (error?.name === "TimeoutError") {
+        setAiResponse("Error: AI request timed out. Please try again.");
+      } else {
+        setAiResponse("Error: Unable to reach backend AI service.");
+      }
     } finally {
       setIsAiLoading(false);
     }
   };
+
+  const handleAskAI = () => callAiEndpoint("chat");
 
   return (
     <div style={s.editorContainer}>
@@ -705,13 +705,19 @@ function EditorPage({ langConfig, theme, toggleTheme, goBack }) {
 
           {activeSidebar === 'ai' && (
             <div style={{display: "flex", flexDirection: "column", height: "100%"}}>
+               <div style={{display: "flex", flexWrap: "wrap", gap: 6, padding: "8px 10px", borderBottom: "1px solid var(--border)"}}>
+                 <button type="button" disabled={isAiLoading} onClick={() => callAiEndpoint("explain")} style={s.aiChipBtn}>Explain</button>
+                 <button type="button" disabled={isAiLoading} onClick={() => callAiEndpoint("debug")} style={s.aiChipBtn}>Debug</button>
+                 <button type="button" disabled={isAiLoading} onClick={() => callAiEndpoint("optimize")} style={s.aiChipBtn}>Optimize</button>
+                 <button type="button" disabled={isAiLoading} onClick={() => callAiEndpoint("generate-tests")} style={s.aiChipBtn}>Tests</button>
+               </div>
                <div style={{flex: 1, padding: 15, overflowY: "auto", fontSize: 13, whiteSpace: "pre-wrap"}}>
-                 {aiResponse || "Ask Gemini anything..."}
+                 {aiResponse || "Ask Gemini anything about your code, or use a quick action above."}
                </div>
                <div style={{padding: 10, borderTop: "1px solid var(--border)"}}>
                  <div style={{display: "flex", gap: 5}}>
                     <input style={s.input} value={aiPrompt} onChange={e=>setAiPrompt(e.target.value)} placeholder="Ask..." onKeyDown={e=>e.key==='Enter'&&handleAskAI()}/>
-                    <button onClick={handleAskAI} style={s.sendBtn}>{isAiLoading ? <Loader2 className="spin" size={14}/> : <Send size={14}/>}</button>
+                    <button onClick={handleAskAI} disabled={isAiLoading} style={s.sendBtn}>{isAiLoading ? <Loader2 className="spin" size={14}/> : <Send size={14}/>}</button>
                  </div>
                </div>
             </div>
@@ -741,20 +747,41 @@ function EditorPage({ langConfig, theme, toggleTheme, goBack }) {
           />
           
           <div style={s.outputPanel}>
-            {/* Output header — shows which engine ran the code */}
+            {/* Output header — shows stdin toggle and which engine ran the code */}
             <div style={s.outputHeader}>
-              <span>Output</span>
+              <div style={{display: "flex", alignItems: "center", gap: 10}}>
+                <span>Output</span>
+                {!langConfig.isWeb && (
+                  <button
+                    type="button"
+                    onClick={() => setShowStdin(!showStdin)}
+                    style={s.stdinToggleBtn}
+                    title="Provide standard input (stdin) to your program"
+                  >
+                    {showStdin ? "Hide Stdin" : "Stdin"}
+                  </button>
+                )}
+              </div>
               {execEngine === "docker" && (
                 <span style={s.engineBadgeDocker} title="Code executed in an isolated Docker container">
                   🐳 Docker
                 </span>
               )}
               {execEngine === "piston" && (
-                <span style={s.engineBadgePiston} title="Code executed via Piston cloud API (Docker backend not running)">
-                  ☁️ Cloud
+                <span style={s.engineBadgePiston} title="Code executed via Piston cloud API (Docker unavailable fallback)">
+                  ☁️ Cloud (Piston)
                 </span>
               )}
             </div>
+            {showStdin && !langConfig.isWeb && (
+              <textarea
+                value={stdinInput}
+                onChange={(e) => setStdinInput(e.target.value)}
+                placeholder="Enter standard input (stdin) passed to your program..."
+                rows={2}
+                style={s.stdinTextarea}
+              />
+            )}
             {output === "preview" && langConfig.isWeb ? (
               <iframe 
                 srcDoc={`<html><body><script src="https://unpkg.com/react@18/umd/react.development.js"></script><script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script><script src="https://unpkg.com/@babel/standalone/babel.min.js"></script><div id="root"></div><script type="text/babel">${code}; const root = ReactDOM.createRoot(document.getElementById('root')); root.render(<App />);</script></body></html>`}
@@ -800,6 +827,9 @@ const s = {
   
   input: { flex: 1, padding: 8, borderRadius: 4, border: "1px solid var(--border)", outline: "none", background: "var(--bg-primary)", color: "var(--text-primary)" },
   sendBtn: { background: "var(--accent)", color: "white", border: "none", width: 35, borderRadius: 4, cursor: "pointer", display: "flex", justifyContent: "center", alignItems: "center" },
+  aiChipBtn: { fontSize: 11, fontWeight: 600, padding: "4px 8px", borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg-primary)", color: "var(--text-primary)", cursor: "pointer" },
+  stdinToggleBtn: { fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-primary)", color: "var(--text-secondary)", cursor: "pointer" },
+  stdinTextarea: { width: "100%", padding: "8px 15px", fontFamily: "monospace", fontSize: 12, border: "none", borderBottom: "1px solid var(--border)", outline: "none", resize: "vertical", background: "var(--bg-secondary)", color: "var(--text-primary)" },
   extCard: { display: "flex", gap: 10, padding: 10, borderBottom: "1px solid var(--border)", alignItems: "center" },
   fileItem: { display: "flex", gap: 8, padding: "8px 15px", alignItems: "center", fontSize: 13, cursor: "pointer", color: "var(--text-primary)" }
 };

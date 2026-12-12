@@ -24,5 +24,8 @@ dist-ssr
 *.sw?
 
 # Backend
-server/node_modules
-server/.env
+backend/target/
+backend/.env
+.env
+.env.*
+!.env.example
