@@ -12,9 +12,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
+import java.net.SocketTimeoutException;
+import java.net.http.HttpTimeoutException;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +29,8 @@ import java.util.Map;
 @Slf4j
 @Service
 public class GeminiService {
+
+    private static final String RESPONSE_TRUNCATION_NOTICE = "\n\n[AI response truncated — exceeded maximum response size]";
 
     private final RestClient geminiRestClient;
     private final GeminiConfig geminiConfig;
@@ -39,32 +48,27 @@ public class GeminiService {
 
     public AiResponse chat(AiRequest request) {
         validateCommon(request, true, false);
-        String prompt = buildPrompt("chat", request);
-        return invokeGemini("chat", prompt);
+        return invokeGemini("chat", buildPrompt("chat", request));
     }
 
     public AiResponse explain(AiRequest request) {
         validateCommon(request, false, true);
-        String prompt = buildPrompt("explain", request);
-        return invokeGemini("explain", prompt);
+        return invokeGemini("explain", buildPrompt("explain", request));
     }
 
     public AiResponse debug(AiRequest request) {
         validateCommon(request, false, true);
-        String prompt = buildPrompt("debug", request);
-        return invokeGemini("debug", prompt);
+        return invokeGemini("debug", buildPrompt("debug", request));
     }
 
     public AiResponse optimize(AiRequest request) {
         validateCommon(request, false, true);
-        String prompt = buildPrompt("optimize", request);
-        return invokeGemini("optimize", prompt);
+        return invokeGemini("optimize", buildPrompt("optimize", request));
     }
 
     public AiResponse generateTests(AiRequest request) {
         validateCommon(request, false, true);
-        String prompt = buildPrompt("generate-tests", request);
-        return invokeGemini("generate-tests", prompt);
+        return invokeGemini("generate-tests", buildPrompt("generate-tests", request));
     }
 
     private void validateCommon(AiRequest request, boolean requirePrompt, boolean requireCode) {
@@ -94,6 +98,16 @@ public class GeminiService {
                         HttpStatus.BAD_REQUEST,
                         "INVALID_REQUEST",
                         "Prompt exceeds maximum allowed size of " + geminiConfig.getMaxPromptBytes() + " bytes."
+                );
+            }
+        }
+        if (request.errorOutput() != null) {
+            int errBytes = request.errorOutput().getBytes(StandardCharsets.UTF_8).length;
+            if (errBytes > geminiConfig.getMaxErrorBytes()) {
+                throw new AiServiceException(
+                        HttpStatus.BAD_REQUEST,
+                        "INVALID_REQUEST",
+                        "Error output exceeds maximum allowed size of " + geminiConfig.getMaxErrorBytes() + " bytes."
                 );
             }
         }
@@ -163,7 +177,7 @@ public class GeminiService {
                     .body(GeminiApiResponse.class);
         } catch (HttpStatusCodeException ex) {
             int statusCode = ex.getStatusCode().value();
-            log.warn("Gemini API returned status {} for action {}", statusCode, action);
+            log.warn("Gemini API returned HTTP {} for action={}", statusCode, action);
             if (statusCode == 429) {
                 throw new AiServiceException(
                         HttpStatus.TOO_MANY_REQUESTS,
@@ -181,10 +195,22 @@ public class GeminiService {
             throw new AiServiceException(
                     HttpStatus.BAD_GATEWAY,
                     "AI_UPSTREAM_ERROR",
-                    "Gemini AI service returned an error (" + statusCode + ")."
+                    "Gemini AI service returned an upstream error (" + statusCode + ")."
             );
         } catch (RestClientException ex) {
-            log.warn("Gemini API communication failed for action {}: {}", action, ex.getMessage());
+            if (hasTimeoutCause(ex)) {
+                log.warn("Gemini API request timed out for action={}", action);
+                throw new AiServiceException(
+                        HttpStatus.GATEWAY_TIMEOUT,
+                        "AI_TIMEOUT",
+                        "Gemini AI service timed out. Please try again."
+                );
+            }
+            if (ex instanceof ResourceAccessException) {
+                log.warn("Gemini API unreachable for action={}", action);
+            } else {
+                log.warn("Gemini API client error for action={}", action);
+            }
             throw new AiServiceException(
                     HttpStatus.BAD_GATEWAY,
                     "AI_UNAVAILABLE",
@@ -201,7 +227,38 @@ public class GeminiService {
             );
         }
 
-        return AiResponse.ok(action, text, model);
+        return AiResponse.ok(action, truncateResponse(text), model);
+    }
+
+    String truncateResponse(String text) {
+        int maxBytes = Math.max(256, geminiConfig.getMaxResponseBytes());
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length <= maxBytes) {
+            return text;
+        }
+        CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.IGNORE)
+                .onUnmappableCharacter(CodingErrorAction.IGNORE);
+        ByteBuffer bb = ByteBuffer.wrap(bytes, 0, maxBytes);
+        CharBuffer cb = CharBuffer.allocate(maxBytes);
+        decoder.decode(bb, cb, true);
+        decoder.flush(cb);
+        return cb.flip().toString() + RESPONSE_TRUNCATION_NOTICE;
+    }
+
+    private static boolean hasTimeoutCause(Throwable ex) {
+        Throwable cur = ex;
+        while (cur != null) {
+            if (cur instanceof SocketTimeoutException || cur instanceof HttpTimeoutException) {
+                return true;
+            }
+            String msg = cur.getMessage();
+            if (msg != null && msg.toLowerCase().contains("timed out")) {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        return false;
     }
 
     private String extractText(GeminiApiResponse response) {

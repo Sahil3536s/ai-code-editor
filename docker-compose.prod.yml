@@ -1,0 +1,168 @@
+# Production Stack
+# - PostgreSQL has NO published host ports (accessible only on internal db-net)
+# - Internet-facing backend API has NO Docker socket mount and runs as non-root appuser
+# - Isolated execution-worker runs on an internal-only Docker network with zero DB/JWT/Gemini secrets
+# - Frontend serves prebuilt static assets via Nginx and reverse-proxies /api/* to backend
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: codeanywhere-postgres-prod
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-codeanywhere}
+      POSTGRES_USER: ${POSTGRES_USER:-codeanywhere}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-codeanywhere} -d ${POSTGRES_DB:-codeanywhere}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: always
+    networks:
+      - db-net
+
+  execution-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: codeanywhere-worker-prod
+    environment:
+      - SPRING_PROFILES_ACTIVE=worker
+      - PORT=3002
+      - WORKER_ENABLED=true
+      - WORKER_AUTH_TOKEN=${WORKER_AUTH_TOKEN:?Set WORKER_AUTH_TOKEN}
+      - EXECUTION_TIMEOUT_MS=${EXECUTION_TIMEOUT_MS:-10000}
+      - MAX_OUTPUT_BYTES=${MAX_OUTPUT_BYTES:-65536}
+      - MAX_CODE_BYTES=${MAX_CODE_BYTES:-102400}
+      - MAX_INPUT_BYTES=${MAX_INPUT_BYTES:-8192}
+      - MEMORY_LIMIT=${MEMORY_LIMIT:-128m}
+      - CPU_LIMIT=${CPU_LIMIT:-0.5}
+      - PIDS_LIMIT=${PIDS_LIMIT:-64}
+      - MAX_OPEN_FILES=${MAX_OPEN_FILES:-512}
+      - TMPFS_SIZE_MB=${TMPFS_SIZE_MB:-32}
+      - CONTAINER_UID=${CONTAINER_UID:-65534}
+      - CONTAINER_GID=${CONTAINER_GID:-65534}
+      - DOCKER_TEMP_DIR=/tmp/codeanywhere-workspaces
+      - DOCKER_HOST_TEMP_DIR=/tmp/codeanywhere-workspaces
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /tmp/codeanywhere-workspaces:/tmp/codeanywhere-workspaces
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -H \"X-Worker-Token: $$WORKER_AUTH_TOKEN\" http://localhost:3002/internal/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    restart: always
+    networks:
+      - execution-net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: codeanywhere-backend-prod
+    user: appuser
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      - SPRING_PROFILES_ACTIVE=prod
+      - PORT=3001
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/${POSTGRES_DB:-codeanywhere}
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-codeanywhere}
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET (>=32 chars)}
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:?Set CORS_ALLOWED_ORIGINS}
+      - REQUIRE_AUTH_FOR_EXECUTE=${REQUIRE_AUTH_FOR_EXECUTE:-true}
+      - REQUIRE_AUTH_FOR_AI=${REQUIRE_AUTH_FOR_AI:-true}
+      - SWAGGER_ENABLED=${SWAGGER_ENABLED:-false}
+      - EXECUTION_WORKER_URL=http://execution-worker:3002
+      - WORKER_AUTH_TOKEN=${WORKER_AUTH_TOKEN:?Set WORKER_AUTH_TOKEN}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-172.16.0.0/12,10.0.0.0/8}
+      - EXECUTION_TIMEOUT_MS=${EXECUTION_TIMEOUT_MS:-10000}
+      - MAX_QUEUE_WAIT_MS=${MAX_QUEUE_WAIT_MS:-5000}
+      - MAX_CONCURRENT=${MAX_CONCURRENT:-5}
+      - MAX_QUEUE_SIZE=${MAX_QUEUE_SIZE:-20}
+      - PISTON_FALLBACK_ENABLED=${PISTON_FALLBACK_ENABLED:-true}
+      - PISTON_API_URL=${PISTON_API_URL:-https://emkc.org/api/v2/piston/execute}
+      - PISTON_API_KEY=${PISTON_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      execution-worker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3001/api/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 25s
+      retries: 3
+    restart: always
+    networks:
+      - public-net
+      - db-net
+      - execution-net
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: codeanywhere-frontend-prod
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${FRONTEND_PUBLISH_PORT:-127.0.0.1:8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: always
+    networks:
+      - public-net
+
+  tls-proxy:
+    image: caddy:2.8-alpine
+    container_name: codeanywhere-tls-prod
+    profiles: ["https"]
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - SITE_ADDRESS=${SITE_ADDRESS:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+    restart: always
+    networks:
+      - public-net
+
+volumes:
+  postgres_prod_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  public-net:
+    driver: bridge
+  db-net:
+    driver: bridge
+    internal: true
+  execution-net:
+    driver: bridge
+    internal: true

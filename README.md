@@ -1,255 +1,238 @@
-# CodeAnywhere — AI-Powered Online Code Editor
+# CodeAnywhere — AI-Powered Online Code Editor & Sandboxed Runner
 
-**CodeAnywhere** is a cloud-ready online IDE powered by **React + Monaco Editor** on the frontend and a **Java 21 + Spring Boot 3** backend for sandboxed Docker code execution, Piston cloud fallback, and server-side Google Gemini AI assistance.
+**CodeAnywhere** is a full-stack cloud IDE and sandboxed multi-language code execution platform built with **React 19 + Vite + Monaco Editor** and a **Java 21 + Spring Boot 3** backend, featuring an isolated Docker execution worker boundary, optional Piston fallback, server-side Google Gemini AI assistance, JWT/BCrypt authentication, and PostgreSQL 16 persistence managed by Flyway.
 
 ---
 
-## Architecture Overview
+## Project Overview
 
-```text
-React + Monaco Editor
-       |
-       v
-Spring Boot REST API
-       |
-       +---- Docker Execution Service
-       |
-       +---- Piston Fallback
-       |
-       +---- Gemini AI Service
-       |
-       +---- PostgreSQL (when persistence is implemented)
-```
+CodeAnywhere separates untrusted code compilation/execution from the core web API and PostgreSQL database:
+- Users write, organize, and save multi-file coding projects in a browser Monaco IDE (`React 19`).
+- The Spring Boot API tier enforces authentication, owner-scoped authorization, sliding-window rate limits, request-size validation, and bounded execution queuing—without mounting the Docker socket.
+- Code runs inside ephemeral `--network=none`, `--read-only`, unprivileged (`65534:65534`) language containers orchestrated by an internal-only `execution-worker` service (`X-Worker-Token`), while React/HTML UI snippets execute locally inside a browser `<iframe sandbox="allow-scripts">` preview.
+
+---
+
+## Key Features
+
+- **Multi-File Monaco Workspace:** Language-aware syntax highlighting, light/dark themes, tab state preservation, unsaved-change indicators (`*`) + `beforeunload` protection, `Ctrl/Cmd+S` save, and `Ctrl/Cmd+Enter` run shortcuts.
+- **10 Sandboxed Server-Side Runtimes:** Compiles/executes Python, JavaScript, TypeScript (type-checked via `deno check`), Java, C++, C, Go, Rust, Ruby, and PHP with live custom `stdin`, separate `stdout`/`stderr`, timeout kill (`10s`), memory enforcement (`128m`), and output truncation (`64 KB`).
+- **Isolated React / HTML Live Preview:** Client-side Babel + React 18 preview in a `sandbox="allow-scripts"` iframe (opaque origin, zero backend execution calls) with automatic syntax error display and state reset on re-run.
+- **JWT + BCrypt Authentication & Ownership Isolation:** Stateless HS256 JWTs (`jjwt 0.12.6`), BCrypt cost-12 password hashing, and strict owner checks across all project and file endpoints (`401` unauthenticated, `403` cross-user).
+- **Server-Side Gemini AI Assistant:** Dedicated endpoints (`/api/ai/chat`, `explain`, `debug`, `optimize`, `generate-tests`) keeping `GEMINI_API_KEY` strictly on the backend with prompt/response size caps and clean `HTTP 503` degradation when unconfigured.
+- **Production-Hardened Operations:** Flyway SQL migrations, HikariCP connection bounds, graceful shutdown, Nginx reverse proxy headers, optional Caddy automatic HTTPS + HSTS profile, and PostgreSQL `pg_dump`/`pg_restore` scripts.
 
 ---
 
 ## Technology Stack
 
-### Backend
-- **Java 21** & **Spring Boot 3.3.4**
-- **Spring Web** (REST API & `RestClient`)
-- **Spring Validation** & **Spring Security** (stateless API, CSP/XSS/frame headers, CORS)
-- **Spring Boot Actuator** (`/actuator/health`, `/actuator/info`)
-- **Spring Data JPA** + **PostgreSQL 16** (profile-enabled for persistence)
-- **Maven** & **Lombok**
-- **Docker CLI** (invoked via `ProcessBuilder` with strict argument lists)
-- **Piston API** (automatic fallback when Docker daemon is unavailable)
-- **Google Gemini API** (server-side AI endpoints)
-
-### Frontend
-- **React 19** + **Vite 7**
-- **Monaco Editor** (`@monaco-editor/react`)
-- **Lucide Icons**
+- **Frontend:** React 19, Vite 7, Monaco Editor (`@monaco-editor/react`), Lucide Icons, ESLint 9
+- **Backend API & Worker:** Java 21, Spring Boot 3.3.4, Spring Web, Spring Validation, Spring Security (`JWT` + `BCrypt`), Spring Data JPA, Spring Boot Actuator, Springdoc OpenAPI 3, Lombok, Maven
+- **Database:** PostgreSQL 16, Flyway Core + `flyway-database-postgresql`, HikariCP
+- **Execution Sandbox:** Docker CLI (`ProcessBuilder` with strict argument arrays, no shell interpolation), optional Piston REST fallback (`RestClient`)
+- **AI Integration:** Google Gemini API (`RestClient`)
+- **Infrastructure:** Docker Compose (dev & prod), Nginx `1.27-alpine`, Caddy `2.8-alpine` (`--profile https`)
+- **Testing:** JUnit 5, Mockito, Spring Boot Test (`MockMvc`), H2 (`PostgreSQL` compatibility mode), Testcontainers PostgreSQL, Node built-in test runner
 
 ---
 
-## Project Structure
+## Architecture Diagram
 
-```text
-ai-code-editor/
-├── backend/
-│   ├── src/
-│   │   ├── main/java/com/codeanywhere/
-│   │   │   ├── CodeAnywhereApplication.java
-│   │   │   ├── config/
-│   │   │   │   ├── CorsConfig.java
-│   │   │   │   ├── DockerConfig.java
-│   │   │   │   ├── ExecutionProperties.java
-│   │   │   │   ├── GeminiConfig.java
-│   │   │   │   ├── PistonProperties.java
-│   │   │   │   ├── RateLimitFilter.java
-│   │   │   │   └── SecurityConfig.java
-│   │   │   ├── controller/
-│   │   │   │   ├── AiController.java
-│   │   │   │   ├── ExecutionController.java
-│   │   │   │   ├── HealthController.java
-│   │   │   │   └── LanguageController.java
-│   │   │   ├── dto/
-│   │   │   ├── exception/
-│   │   │   ├── model/
-│   │   │   ├── service/
-│   │   │   │   ├── DockerExecutionService.java
-│   │   │   │   ├── ExecutionService.java
-│   │   │   │   ├── GeminiService.java
-│   │   │   │   ├── LanguageService.java
-│   │   │   │   └── PistonExecutionService.java
-│   │   │   └── util/
-│   │   │       ├── DockerCommandBuilder.java
-│   │   │       └── ExecutionValidator.java
-│   │   ├── main/resources/
-│   │   │   ├── application.yml
-│   │   │   └── application-postgres.yml
-│   │   └── test/java/com/codeanywhere/
-│   ├── Dockerfile
-│   ├── pom.xml
-│   └── .env.example
-├── src/
-│   ├── App.jsx
-│   ├── main.jsx
-│   └── ...
-├── docker-compose.yml
-├── package.json
-└── vite.config.js
+```mermaid
+flowchart LR
+    User["Browser (React 19 + Monaco Editor)"]
+    User -->|"HTTPS :443 / HSTS"| Caddy["Caddy TLS Proxy (caddy:2.8-alpine)"]
+    Caddy -->|"HTTP :80 (public-net)"| Nginx["Nginx Frontend (nginx:1.27-alpine)"]
+    User -.->|"React/HTML Preview"| Iframe["Browser iframe (sandbox=allow-scripts)"]
+
+    Nginx -->|"/api/* proxy"| API["Spring Boot API (prod profile, appuser, read_only, NO docker.sock)"]
+    API -->|"JPA + Flyway (db-net internal)"| PG[("PostgreSQL 16 + postgres_prod_data")]
+    API -->|"X-Worker-Token (execution-net internal)"| Worker["Execution Worker (worker profile, NO DB/JWT/Gemini secrets)"]
+    API -.->|"HTTPS (only on DockerUnavailable)"| Piston["Self-Hosted Piston Fallback (Optional)"]
+    API -.->|"HTTPS + x-goog-api-key"| Gemini["Google Gemini API (Optional)"]
+
+    Worker -->|"Docker CLI (--network=none, --read-only, 65534:65534)"| Sandbox["Ephemeral Language Containers"]
 ```
 
 ---
 
-## Execution Architecture
+## Supported Programming Languages
 
-1. Client submits `{ code, language, input }` to `POST /api/execute`.
-2. `ExecutionValidator` validates non-empty code, supported language, non-web language (`react` runs client-side in an iframe), and byte limits for code and stdin.
-3. `ExecutionService` dispatches the job to a bounded `ThreadPoolExecutor` (`maxConcurrent` threads, `ArrayBlockingQueue` of `maxQueueSize`). Excess requests are rejected with **HTTP 429**.
-4. **Primary engine (`DockerExecutionService`)**:
-   - Verifies Docker availability (`docker info`).
-   - Creates a unique temporary directory `codeanywhere-<executionId>` and writes the source file.
-   - Pulls the language runtime image if not cached locally.
-   - Launches an isolated container via `ProcessBuilder` with security flags, streams `stdin`, captures `stdout` and `stderr` separately, and enforces `execution.timeout-ms`.
-   - Kills the container with `docker kill` if the timeout is exceeded, and cleans up the workspace and container in `finally`.
-5. **Fallback engine (`PistonExecutionService`)**:
-   - Triggered **only** when Docker is unavailable (`DockerUnavailableException`).
-   - Compilation errors, runtime errors, and timeouts from Docker are returned directly rather than silently re-executed elsewhere.
-   - The response includes `"engine": "docker"` or `"engine": "piston"`.
-
-### Supported Languages
-`python`, `javascript`, `typescript`, `java`, `cpp`, `c`, `go`, `rust`, `ruby`, `php` (plus `react` rendered in the browser).
+| Language | Key | Docker Image | Verified Version | Execution Strategy |
+|---|---|---|---|---|
+| Python | `python` | `python:3.11-slim` | `3.11.18` | `python -u /code/main.py` |
+| JavaScript | `javascript` | `node:20-slim` | `20.20.2` | `node /code/main.js` |
+| TypeScript | `typescript` | `denoland/deno:2.1.4` | `2.1.4 (TS 5.6.2)` | `NO_COLOR=1` `deno check --no-lock` -> `deno run --no-remote --allow-read=/code` |
+| Java | `java` | `eclipse-temurin:21-jdk-alpine` | `21.0.13.1` | `javac` -> `java -cp /tmp/out Main` |
+| C++ | `cpp` | `gcc:12` | `12.5.0` | `g++ -O2 -Wall -o /tmp/prog` -> `/tmp/prog` |
+| C | `c` | `gcc:12` | `12.5.0` | `gcc -O2 -Wall -o /tmp/prog` -> `/tmp/prog` |
+| Go | `go` | `golang:1.19-alpine` | `1.19.13` | `GOMAXPROCS=1 go build -p 1 -o /tmp/prog` -> `/tmp/prog` |
+| Rust | `rust` | `rust:1.84-slim` | `1.84.1` | `rustc -o /tmp/prog` -> `/tmp/prog` |
+| Ruby | `ruby` | `ruby:3.3-slim` | `3.3.14` | `ruby /code/main.rb` |
+| PHP | `php` | `php:8.3-cli-alpine` | `8.3.37` | `php /code/main.php` |
+| React / HTML | `react` | *(Browser sandbox only)* | `React 18.3.1` | `<iframe sandbox="allow-scripts">` (`WEB_LANGUAGE` rejected on `/api/execute`) |
 
 ---
 
-## Security Model
+## Screenshots
 
-Every Docker execution container enforces:
-- `--network=none` (no outbound/inbound network access)
-- `--memory` & `--memory-swap` equal caps (OOM protection, swap disabled)
-- `--cpus` fractional CPU cap
-- `--pids-limit` (fork-bomb protection)
-- `--ulimit=nofile` (file descriptor cap)
-- `--read-only` root filesystem with size-limited `--tmpfs=/tmp` (`nosuid`)
-- `-v <dir>:/code:ro` (source mounted read-only)
-- `--user=<uid>:<gid>` (non-root `65534:65534`)
-- `--cap-drop=ALL` and `--security-opt=no-new-privileges`
-- Whitelisted `ProcessBuilder` environment (host secrets such as `GEMINI_API_KEY` are never passed to Docker CLI or containers)
-- Per-IP sliding-window rate limiting (`RateLimitFilter`), strict CORS allowlist, and HTTP security headers (`SecurityConfig`)
+### Landing Page
+![CodeAnywhere Landing Page](docs/screenshots/landing-page.png)
+
+### Authenticated Multi-File IDE & Sandboxed Java Docker Execution (`Stdin` -> `Stdout`)
+![CodeAnywhere Multi-File IDE and Docker Execution](docs/screenshots/ide-docker-execution.png)
+
+### Client-Side React Live Preview (`sandbox="allow-scripts"`)
+![CodeAnywhere React Live Preview](docs/screenshots/react-live-preview.png)
 
 ---
 
-## API Documentation
-
-### `GET /api/health`
-Returns server status, active engine (`docker` or `piston`), concurrency metrics, resource limits, rate limits, and supported language keys.
-
-### `GET /api/languages`
-Returns `{ "languages": [{ "key", "label", "extension", "monacoLang" }] }`.
-
-### `POST /api/execute`
-Request:
-```json
-{
-  "code": "print('Hello World')",
-  "language": "python",
-  "input": ""
-}
-```
-Response:
-```json
-{
-  "executionId": "3f9a...",
-  "language": "python",
-  "exitCode": 0,
-  "stdout": "Hello World\n",
-  "stderr": "",
-  "timedOut": false,
-  "durationMs": 120,
-  "engine": "docker",
-  "success": true,
-  "output": "Hello World\n",
-  "executionTime": 120
-}
-```
-
-### AI Endpoints (Gemini)
-All AI requests run server-side using `GEMINI_API_KEY`:
-- `POST /api/ai/chat` — `{ code, language, prompt }`
-- `POST /api/ai/explain` — `{ code, language }`
-- `POST /api/ai/debug` — `{ code, language, errorOutput?, prompt? }`
-- `POST /api/ai/optimize` — `{ code, language }`
-- `POST /api/ai/generate-tests` — `{ code, language }`
-
----
-
-## Environment Variables
-
-See `backend/.env.example` for all variables:
-
-| Variable | Default | Description |
-|---|---|---|
-| `PORT` | `3001` | Spring Boot HTTP port |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated allowed origins |
-| `EXECUTION_TIMEOUT_MS` | `10000` | Container execution timeout (ms) |
-| `MAX_OUTPUT_BYTES` | `65536` | Max stdout/stderr bytes per stream |
-| `MAX_CONCURRENT` | `5` | Max simultaneous executions |
-| `MAX_QUEUE_SIZE` | `20` | Max queued execution requests |
-| `MAX_CODE_BYTES` | `102400` | Max source code payload size |
-| `MAX_INPUT_BYTES` | `8192` | Max stdin payload size |
-| `PISTON_FALLBACK_ENABLED` | `true` | Enable Piston fallback when Docker is offline |
-| `PISTON_API_URL` | `https://emkc.org/api/v2/piston/execute` | Piston execute endpoint |
-| `MEMORY_LIMIT` | `128m` | Docker container RAM & swap cap |
-| `CPU_LIMIT` | `0.5` | Docker CPU core fraction |
-| `PIDS_LIMIT` | `64` | Max container PIDs |
-| `MAX_OPEN_FILES` | `512` | Open file descriptor ulimit |
-| `TMPFS_SIZE_MB` | `32` | Writable `/tmp` tmpfs size (MB) |
-| `GEMINI_API_KEY` | *(empty)* | Google Gemini API key (backend only) |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model ID |
-
----
-
-## Local Setup Instructions
+## Local Installation
 
 ### Prerequisites
-- **Java 21** (JDK 21)
-- **Maven 3.9+** (or Maven wrapper)
+- **Java 21** (JDK), **Maven 3.9+**
 - **Node.js 20+** and **npm**
-- **Docker Desktop / Docker Engine** (optional; Piston fallback runs automatically if Docker is stopped)
+- **Docker Engine / Docker Desktop** (running daemon for container execution and Testcontainers)
+- **PostgreSQL 16** (or run PostgreSQL via Docker Compose)
 
-### 1. Start the Spring Boot Backend
-```bash
-cd backend
-# Set GEMINI_API_KEY if using AI assistant features
-export GEMINI_API_KEY=your_key_here   # PowerShell: $env:GEMINI_API_KEY="your_key_here"
-mvn spring-boot:run
-```
-The backend listens on `http://localhost:3001`.
-
-### 2. Start the React + Vite Frontend
-In the repository root:
-```bash
-npm install
-npm run dev
-```
-Open **[http://localhost:5173](http://localhost:5173)**. Vite proxies `/api/*` requests to `http://localhost:3001`.
+### Run Locally (Without Full Compose)
+1. Start PostgreSQL 16 (`docker compose up -d postgres` with `POSTGRES_PASSWORD`, `JWT_SECRET`, and `WORKER_AUTH_TOKEN` exported).
+2. Start the execution worker profile:
+   ```bash
+   cd backend
+   export SPRING_PROFILES_ACTIVE=worker
+   export WORKER_AUTH_TOKEN="local-worker-token"
+   mvn spring-boot:run
+   ```
+3. In another terminal, start the backend API:
+   ```bash
+   cd backend
+   export SPRING_PROFILES_ACTIVE=dev
+   export SPRING_DATASOURCE_PASSWORD="your_db_password"
+   export JWT_SECRET="replace-with-at-least-32-character-random-secret"
+   export EXECUTION_WORKER_URL="http://localhost:3002"
+   export WORKER_AUTH_TOKEN="local-worker-token"
+   mvn spring-boot:run
+   ```
+4. Start the React/Vite frontend:
+   ```bash
+   npm install
+   npm run dev
+   ```
+Open `http://localhost:5173`.
 
 ---
 
-## Docker Setup Instructions
+## Environment Configuration
 
-Start the full stack (PostgreSQL + Spring Boot backend + Vite frontend):
+Copy [backend/.env.example](backend/.env.example) for development or [.env.prod.example](.env.prod.example) for production (never commit `.env`):
+
+| Variable | Default (`application.yml`) | Purpose |
+|---|---|---|
+| `POSTGRES_PASSWORD` | *(required in Compose)* | PostgreSQL password |
+| `JWT_SECRET` | *(required, `>= 32` chars)* | HS256 JWT signing secret |
+| `WORKER_AUTH_TOKEN` | *(required for worker)* | Shared secret header `X-Worker-Token` |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Exact allowed browser origins |
+| `TRUSTED_PROXIES` | *(empty in base yml; RFC1918 in prod Compose)* | Reverse-proxy IPs/CIDRs trusted for `X-Forwarded-For` |
+| `REQUIRE_AUTH_FOR_EXECUTE` | `false` (`dev`) / `true` (`prod`) | Require JWT for `/api/execute` |
+| `REQUIRE_AUTH_FOR_AI` | `false` (`dev`) / `true` (`prod`) | Require JWT for `/api/ai/**` |
+| `SWAGGER_ENABLED` | `true` (`dev`) / `false` (`prod`) | Toggle Swagger UI & OpenAPI docs |
+| `EXECUTION_WORKER_URL` | *(empty = local Docker)* | Internal worker base URL |
+| `GEMINI_API_KEY` | *(empty — returns `HTTP 503`)* | Server-side Google Gemini API key (via `x-goog-api-key`) |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Google Gemini model invoked at `/v1beta/models/{model}:generateContent` |
+| `PISTON_FALLBACK_ENABLED` / `PISTON_API_URL` | `true` / `https://emkc.org/api/v2/piston/execute` | Docker-unavailable fallback (use self-hosted URL or key; public `emkc.org` returns `401` without whitelist) |
+| `SITE_ADDRESS` / `FRONTEND_PUBLISH_PORT` | `localhost` / `127.0.0.1:8080` | Domain & host bind for Caddy TLS profile |
+
+---
+
+## Docker Deployment Instructions
+
+### Development Stack
 ```bash
 docker compose up --build -d
-docker compose logs -f
 ```
-Visit **[http://localhost:5173](http://localhost:5173)**.
+
+### Local/Staging Production Stack (`docker-compose.prod.yml`)
+```bash
+# Copy and populate production environment secrets first (never commit .env)
+cp .env.prod.example .env
+
+# Behind Caddy HTTPS termination (port 80 redirects to 443; port 5432/3001/3002 never published)
+docker compose -f docker-compose.prod.yml --profile https up --build -d
+```
+
+### Database Backup & Restore (`postgres_prod_data`)
+```bash
+./scripts/backup-db.sh
+./scripts/restore-db.sh ./backups/codeanywhere_YYYYMMDD_HHMMSS.dump
+```
+
+---
+
+## API Overview
+
+| Group | Endpoints | Auth |
+|---|---|---|
+| **Health & Discovery** | `GET /api/health`, `GET /api/languages`, `GET /actuator/health` | Public |
+| **Auth** | `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` | Public (`me` requires JWT) |
+| **Projects** | `POST/GET /api/projects`, `GET/PUT/DELETE /api/projects/{id}` | JWT (Owner-only) |
+| **Files** | `POST /api/projects/{id}/files`, `PUT/DELETE /api/projects/{id}/files/{fileId}` | JWT (Owner-only) |
+| **Execution** | `POST /api/execute` | `prod`: JWT (`dev`: configurable) |
+| **Gemini AI** | `POST /api/ai/{chat,explain,debug,optimize,generate-tests}` | `prod`: JWT (`dev`: configurable) |
+| **Worker Internal** | `GET /internal/health`, `POST /internal/execute` | `X-Worker-Token` (`execution-net` only) |
+
+---
+
+## Security Architecture
+
+- **Untrusted Execution Isolation:** Sibling containers launch with `--network=none`, `--read-only`, `--tmpfs=/tmp:size=32m,nosuid,nodev,exec,uid=65534,gid=65534`, `-v <dir>:/code:ro`, `--user=65534:65534`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--memory=128m`, `--memory-swap=128m`, `--cpus=0.5`, `--pids-limit=64`, `--ulimit=nofile=512:512`, `--log-driver=none`, and a whitelisted `ProcessBuilder` environment (`DockerCommandBuilder.buildSafeDockerEnv()`).
+- **API / Worker / DB Separation:** Internet-facing `backend` runs as non-root `appuser` with `read_only: true`, `cap_drop: [ALL]`, **zero** Docker socket mount, and isolated internal Docker networks (`db-net`, `execution-net`). `execution-worker` receives **zero** DB, JWT, or Gemini secrets.
+- **Rate Limiting & Validation:** `RateLimitFilter` enforces bounded sliding-window rate limits per endpoint group (`/api/execute` `15/min`, `/api/ai/**` `20/min`, general `60/min`, bypassing `/internal/**` on worker nodes), right-to-left `X-Forwarded-For` resolution scoped to `TRUSTED_PROXIES`, and `ExecutionValidator` / Bean Validation size guards.
+- **Deployment Scope Boundary:** Suitable for local demonstrations and restricted trusted-tester deployments; unrestricted anonymous public multi-tenant execution is not recommended while `execution-worker` mounts `/var/run/docker.sock` on a single host (see [docs/SECURITY_AND_LIMITATIONS.md](docs/SECURITY_AND_LIMITATIONS.md)).
+
+---
+
+## Known Limitations
+
+1. **Single-Host Docker Socket on Worker:** `execution-worker` still mounts `/var/run/docker.sock` on a single host. For arbitrary untrusted multi-tenant public execution, isolate `execution-worker` on a dedicated VM with rootless Docker, gVisor (`runsc`), or Firecracker microVMs.
+2. **Gemini API Key Required at Runtime:** Google Gemini endpoints (`/api/ai/*` using `gemini-3.5-flash-lite` against `generativelanguage.googleapis.com/v1beta`) require a server-side `GEMINI_API_KEY` (kept out of Git in gitignored `.env` / `backend/.env`; returns `HTTP 503 AI_NOT_CONFIGURED` when unset). Live production Compose (`2026-12-13`) and browser UI verification passed (`HTTP 200`, `574 ms` API / `1,980 ms` browser).
+3. **No Remote Cloud VPS / Public Let's Encrypt Verification Yet:** HTTPS redirect + HSTS were verified locally with Caddy's internal CA (`SITE_ADDRESS=localhost`), whereas live remote Ubuntu VPS + trusted public Let's Encrypt issuance remain pending until a server and domain are provisioned.
+4. **Public Piston Endpoint Requires Whitelisting:** Public `emkc.org` rejects unauthenticated requests (`HTTP 401` since Feb 2026); offline Docker fallback requires a self-hosted Piston instance or `PISTON_API_KEY`.
+5. **Single-Node In-Memory Rate Limiter & Shared JWT Statelessness:** Scaling `backend` horizontally beyond 1 instance requires sticky LB sessions or Redis rate-limit storage.
 
 ---
 
 ## Testing Instructions
 
-### Backend (JUnit 5 + Mockito + Spring Boot Test)
 ```bash
-cd backend
-mvn test
+# Backend (JUnit 5 + Mockito + Spring Boot Test + Flyway + Testcontainers)
+cd backend && mvn test
+
+# Frontend lint, unit tests, and production bundle
+npm run lint
+npm test
+npm run build
+
+# Infrastructure & config validation
+docker compose -f docker-compose.prod.yml --profile https config -q
+docker run --rm -e SITE_ADDRESS=editor.example.com -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.8-alpine caddy validate --config /etc/caddy/Caddyfile
 ```
 
-### Frontend Lint & Production Build
-```bash
-npm run lint
-npm run build
-```
+---
+
+## Cloud Deployment Guide & Documentation
+
+- **Ubuntu 24.04 Cloud Guide:** [docs/CLOUD_DEPLOYMENT_UBUNTU_24.04.md](docs/CLOUD_DEPLOYMENT_UBUNTU_24.04.md)
+- **Architecture Review:** [docs/FINAL_ARCHITECTURE_REVIEW.md](docs/FINAL_ARCHITECTURE_REVIEW.md)
+- **Security & Limitations:** [docs/SECURITY_AND_LIMITATIONS.md](docs/SECURITY_AND_LIMITATIONS.md)
+- **Database Recovery Report:** [docs/DATABASE_RECOVERY_TEST.md](docs/DATABASE_RECOVERY_TEST.md)
+- **Demo Walkthrough Script:** [docs/PROJECT_DEMO_SCRIPT.md](docs/PROJECT_DEMO_SCRIPT.md)
+- **Final Acceptance Report:** [docs/FINAL_ACCEPTANCE_REPORT.md](docs/FINAL_ACCEPTANCE_REPORT.md)
+
+---
+
+## Future Improvements
+
+1. Migrate `execution-worker` onto a dedicated VPC Worker VM backed by gVisor (`runsc`) or Firecracker microVMs.
+2. Deploy to an Ubuntu 24.04 VPS behind a real domain to complete Let's Encrypt TLS certificate verification and remote cron backups.
+3. Back `RateLimitFilter` with Redis and add refresh/revocation lists if scaling horizontally across multiple backend replicas.

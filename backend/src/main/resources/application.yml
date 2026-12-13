@@ -1,15 +1,28 @@
 server:
   port: ${PORT:3001}
+  shutdown: graceful
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   application:
     name: codeanywhere-backend
-  autoconfigure:
-    # PostgreSQL persistence is enabled via the 'postgres' profile when a database is configured.
-    exclude:
-      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
-      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
-      - org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/codeanywhere}
+    username: ${SPRING_DATASOURCE_USERNAME:codeanywhere}
+    password: ${SPRING_DATASOURCE_PASSWORD:codeanywhere}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:15}
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+      connection-timeout: 5000
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
 
 management:
   endpoints:
@@ -24,14 +37,28 @@ app:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
 
+  jwt:
+    secret: ${JWT_SECRET:}
+    expiration-seconds: ${JWT_EXPIRATION_SECONDS:86400}
+    issuer: ${JWT_ISSUER:codeanywhere}
+
+  security:
+    require-auth-for-execute: ${REQUIRE_AUTH_FOR_EXECUTE:false}
+    require-auth-for-ai: ${REQUIRE_AUTH_FOR_AI:false}
+    swagger-enabled: ${SWAGGER_ENABLED:true}
+
   execution:
     timeout-ms: ${EXECUTION_TIMEOUT_MS:10000}
+    max-queue-wait-ms: ${MAX_QUEUE_WAIT_MS:5000}
     max-output-bytes: ${MAX_OUTPUT_BYTES:65536}
     max-concurrent: ${MAX_CONCURRENT:5}
     max-queue-size: ${MAX_QUEUE_SIZE:20}
     max-code-bytes: ${MAX_CODE_BYTES:102400}
     max-input-bytes: ${MAX_INPUT_BYTES:8192}
     piston-fallback-enabled: ${PISTON_FALLBACK_ENABLED:true}
+    worker-url: ${EXECUTION_WORKER_URL:}
+    worker-token: ${WORKER_AUTH_TOKEN:}
+    worker-enabled: ${WORKER_ENABLED:false}
 
   docker:
     executable: ${DOCKER_EXECUTABLE:docker}
@@ -54,13 +81,18 @@ app:
 
   gemini:
     api-key: ${GEMINI_API_KEY:}
-    model: ${GEMINI_MODEL:gemini-2.5-flash}
+    model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
     base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
     timeout-ms: ${GEMINI_TIMEOUT_MS:30000}
     max-prompt-bytes: ${GEMINI_MAX_PROMPT_BYTES:16384}
+    max-error-bytes: ${GEMINI_MAX_ERROR_BYTES:16384}
+    max-response-bytes: ${GEMINI_MAX_RESPONSE_BYTES:65536}
 
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     execute-per-minute: ${RATE_LIMIT_EXECUTE:15}
     general-per-minute: ${RATE_LIMIT_GENERAL:60}
     ai-per-minute: ${RATE_LIMIT_AI:20}
+    max-tracked-buckets: ${RATE_LIMIT_MAX_BUCKETS:10000}
+    bucket-expiry-ms: ${RATE_LIMIT_BUCKET_EXPIRY_MS:300000}
+    trusted-proxies: ${TRUSTED_PROXIES:}

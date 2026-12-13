@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
@@ -53,6 +54,11 @@ public class PistonExecutionService {
                     "Piston fallback is not supported for language: " + langConfig.id()
             );
         }
+        if (pistonProperties.getApiUrl() == null || pistonProperties.getApiUrl().isBlank()) {
+            throw new PistonUnavailableException(
+                    "Piston fallback endpoint is not configured."
+            );
+        }
 
         long startNs = System.nanoTime();
         Map<String, Object> payload = Map.of(
@@ -77,6 +83,17 @@ public class PistonExecutionService {
                     .body(payload)
                     .retrieve()
                     .body(PistonApiResponse.class);
+        } catch (HttpStatusCodeException ex) {
+            int status = ex.getStatusCode().value();
+            if (status == 401 || status == 403) {
+                log.warn("[piston:{}] Piston API rejected authorization (HTTP {}). Configure PISTON_API_KEY or a self-hosted PISTON_API_URL.",
+                        executionId, status);
+            } else {
+                log.warn("[piston:{}] Piston API returned HTTP {}: {}", executionId, status, ex.getStatusText());
+            }
+            throw new PistonUnavailableException(
+                    "Code execution unavailable: Docker is offline and Piston fallback failed.", ex
+            );
         } catch (RestClientException ex) {
             log.warn("[piston:{}] Piston API request failed: {}", executionId, ex.getMessage());
             throw new PistonUnavailableException(

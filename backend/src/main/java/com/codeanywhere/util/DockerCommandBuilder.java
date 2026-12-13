@@ -50,8 +50,9 @@ public class DockerCommandBuilder {
 
         // Immutable root FS + limited writable tmpfs + read-only code mount
         cmd.add("--read-only");
+        // Explicit exec allows compiled binaries in /tmp (C, C++, Rust, Go) while keeping root FS read-only and nosuid,nodev
         cmd.add(String.format(
-                "--tmpfs=/tmp:size=%dm,nosuid,uid=%d,gid=%d",
+                "--tmpfs=/tmp:size=%dm,nosuid,nodev,exec,uid=%d,gid=%d",
                 dockerConfig.getTmpfsSizeMb(),
                 dockerConfig.getUid(),
                 dockerConfig.getGid()

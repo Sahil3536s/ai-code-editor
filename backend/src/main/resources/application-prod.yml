@@ -1,0 +1,16 @@
+management:
+  endpoint:
+    health:
+      show-details: never
+
+app:
+  security:
+    require-auth-for-execute: ${REQUIRE_AUTH_FOR_EXECUTE:true}
+    require-auth-for-ai: ${REQUIRE_AUTH_FOR_AI:true}
+    swagger-enabled: ${SWAGGER_ENABLED:false}
+
+springdoc:
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}

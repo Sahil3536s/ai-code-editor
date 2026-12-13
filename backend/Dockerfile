@@ -8,17 +8,20 @@ RUN mvn dependency:go-offline -B
 COPY src ./src
 RUN mvn package -DskipTests -B
 
-# Stage 2: Minimal runtime image with Docker CLI (to invoke host Docker daemon via socket)
+# Stage 2: Minimal runtime image
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
-RUN apk add --no-cache docker-cli curl
+RUN apk add --no-cache docker-cli curl \
+    && addgroup -S appgroup \
+    && adduser -S appuser -G appgroup
 
 COPY --from=build /app/target/*.jar app.jar
+RUN chown appuser:appgroup /app/app.jar
 
 EXPOSE 3001
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
-  CMD curl -fsS http://localhost:3001/api/health || exit 1
+  CMD curl -fsS http://localhost:${PORT:-3001}/api/health || exit 1
 
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

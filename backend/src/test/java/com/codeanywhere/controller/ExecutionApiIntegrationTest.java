@@ -58,7 +58,7 @@ class ExecutionApiIntegrationTest {
 
     @Test
     void healthAndLanguagesEndpointsReturnExpectedContract() throws Exception {
-        when(dockerExecutionService.isDockerAvailable()).thenReturn(true);
+        when(dockerExecutionService.isAvailable()).thenReturn(true);
 
         mockMvc.perform(get("/api/health"))
                 .andExpect(status().isOk())
@@ -73,6 +73,10 @@ class ExecutionApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.languages[0].key").value("python"))
                 .andExpect(jsonPath("$.languages.length()").value(10));
+
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.openapi").exists());
     }
 
     @Test
@@ -249,13 +253,13 @@ class ExecutionApiIntegrationTest {
     @Test
     void aiEndpointsWorkAndHandleGeminiFailure() throws Exception {
         when(geminiService.chat(any(AiRequest.class)))
-                .thenReturn(AiResponse.ok("chat", "Hello from Gemini", "gemini-2.5-flash"));
+                .thenReturn(AiResponse.ok("chat", "Hello from Gemini", "gemini-3.5-flash-lite"));
         when(geminiService.explain(any(AiRequest.class)))
-                .thenReturn(AiResponse.ok("explain", "Explained", "gemini-2.5-flash"));
+                .thenReturn(AiResponse.ok("explain", "Explained", "gemini-3.5-flash-lite"));
         when(geminiService.optimize(any(AiRequest.class)))
-                .thenReturn(AiResponse.ok("optimize", "Optimized", "gemini-2.5-flash"));
+                .thenReturn(AiResponse.ok("optimize", "Optimized", "gemini-3.5-flash-lite"));
         when(geminiService.generateTests(any(AiRequest.class)))
-                .thenReturn(AiResponse.ok("generate-tests", "Tests", "gemini-2.5-flash"));
+                .thenReturn(AiResponse.ok("generate-tests", "Tests", "gemini-3.5-flash-lite"));
         when(geminiService.debug(any(AiRequest.class)))
                 .thenThrow(new AiServiceException(HttpStatus.BAD_GATEWAY, "AI_UNAVAILABLE", "Gemini unavailable"));
 
@@ -304,7 +308,7 @@ class ExecutionApiIntegrationTest {
 
     @Test
     void enforcesCorsRestrictions() throws Exception {
-        when(dockerExecutionService.isDockerAvailable()).thenReturn(true);
+        when(dockerExecutionService.isAvailable()).thenReturn(true);
 
         mockMvc.perform(options("/api/execute")
                         .header(HttpHeaders.ORIGIN, "http://localhost:5173")

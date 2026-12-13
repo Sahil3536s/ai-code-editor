@@ -6,6 +6,7 @@ import java.util.function.Supplier;
 public record LanguageConfig(
         String id,
         String label,
+        String runtimeVersion,
         String extension,
         String filename,
         String monacoLang,

@@ -11,6 +11,7 @@ import com.codeanywhere.model.LanguageConfig;
 import com.codeanywhere.util.ExecutionValidator;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.UUID;
@@ -33,6 +34,7 @@ public class ExecutionService {
 
     private final ExecutionValidator validator;
     private final DockerExecutionService dockerExecutionService;
+    private final RemoteExecutionWorkerClient remoteWorkerClient;
     private final PistonExecutionService pistonExecutionService;
     private final ExecutionProperties properties;
     private final ThreadPoolExecutor executor;
@@ -45,8 +47,20 @@ public class ExecutionService {
             PistonExecutionService pistonExecutionService,
             ExecutionProperties properties
     ) {
+        this(validator, dockerExecutionService, null, pistonExecutionService, properties);
+    }
+
+    @Autowired
+    public ExecutionService(
+            ExecutionValidator validator,
+            DockerExecutionService dockerExecutionService,
+            RemoteExecutionWorkerClient remoteWorkerClient,
+            PistonExecutionService pistonExecutionService,
+            ExecutionProperties properties
+    ) {
         this.validator = validator;
         this.dockerExecutionService = dockerExecutionService;
+        this.remoteWorkerClient = remoteWorkerClient;
         this.pistonExecutionService = pistonExecutionService;
         this.properties = properties;
 
@@ -76,25 +90,29 @@ public class ExecutionService {
 
         String executionId = UUID.randomUUID().toString();
         String stdinData = request.safeInput();
+        long enqueuedAtNanos = System.nanoTime();
 
         Future<ExecutionResult> future;
         try {
-            future = executor.submit(() -> runWithFallback(langConfig, request.code(), stdinData, executionId));
+            future = executor.submit(() -> runWithFallback(
+                    langConfig, request.code(), stdinData, executionId, enqueuedAtNanos
+            ));
         } catch (RejectedExecutionException ex) {
             throw new ExecutionQueueFullException(
-                    "Execution queue is full. Please retry shortly."
+                    "Execution capacity exhausted. Please retry shortly."
             );
         }
 
-        // Allow queue wait + execution timeout + overhead for Docker/Piston
-        long maxWaitMs = properties.getTimeoutMs() * 2L + 15_000L;
+        long maxTotalWaitMs = Math.max(1_000L, properties.getMaxQueueWaitMs())
+                + Math.max(1_000L, properties.getTimeoutMs())
+                + 5_000L;
         try {
-            ExecutionResult result = future.get(maxWaitMs, TimeUnit.MILLISECONDS);
+            ExecutionResult result = future.get(maxTotalWaitMs, TimeUnit.MILLISECONDS);
             return formatResponse(result);
         } catch (InterruptedException ex) {
             future.cancel(true);
             Thread.currentThread().interrupt();
-            throw new ExecutionTimeoutException("Execution was interrupted.", properties.getTimeoutMs());
+            throw new ExecutionTimeoutException("Execution was cancelled.", properties.getTimeoutMs());
         } catch (TimeoutException ex) {
             future.cancel(true);
             throw new ExecutionTimeoutException(
@@ -114,12 +132,27 @@ public class ExecutionService {
             LanguageConfig langConfig,
             String code,
             String stdinData,
-            String executionId
+            String executionId,
+            long enqueuedAtNanos
     ) {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new ExecutionTimeoutException("Execution was cancelled before start.", properties.getTimeoutMs());
+        }
+
+        long waitedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - enqueuedAtNanos);
+        long maxQueueWaitMs = properties.getMaxQueueWaitMs();
+        if (maxQueueWaitMs > 0 && waitedMs > maxQueueWaitMs) {
+            throw new ExecutionTimeoutException(
+                    "Execution waited too long in queue (" + waitedMs + "ms > " + maxQueueWaitMs + "ms).",
+                    maxQueueWaitMs
+            );
+        }
+
+        ExecutionWorker worker = resolveWorker();
         activeExecutions.incrementAndGet();
         try {
             try {
-                return dockerExecutionService.execute(langConfig, code, stdinData, executionId);
+                return worker.execute(langConfig, code, stdinData, executionId);
             } catch (DockerUnavailableException dockerEx) {
                 if (!properties.isPistonFallbackEnabled()) {
                     throw dockerEx;
@@ -131,6 +164,21 @@ public class ExecutionService {
         } finally {
             activeExecutions.decrementAndGet();
         }
+    }
+
+    private ExecutionWorker resolveWorker() {
+        if (remoteWorkerClient != null && remoteWorkerClient.isRemoteConfigured()) {
+            return remoteWorkerClient;
+        }
+        return dockerExecutionService;
+    }
+
+    public boolean isWorkerDockerAvailable() {
+        return resolveWorker().isAvailable();
+    }
+
+    public String getWorkerMode() {
+        return (remoteWorkerClient != null && remoteWorkerClient.isRemoteConfigured()) ? "remote-worker" : "local-docker";
     }
 
     public ExecutionResponse formatResponse(ExecutionResult result) {

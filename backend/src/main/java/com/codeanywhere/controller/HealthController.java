@@ -3,7 +3,6 @@ package com.codeanywhere.controller;
 import com.codeanywhere.config.DockerConfig;
 import com.codeanywhere.config.ExecutionProperties;
 import com.codeanywhere.config.RateLimitFilter;
-import com.codeanywhere.service.DockerExecutionService;
 import com.codeanywhere.service.ExecutionService;
 import com.codeanywhere.service.LanguageService;
 import org.springframework.http.MediaType;
@@ -20,7 +19,6 @@ import java.util.stream.Collectors;
 public class HealthController {
 
     private final ExecutionService executionService;
-    private final DockerExecutionService dockerExecutionService;
     private final LanguageService languageService;
     private final ExecutionProperties executionProperties;
     private final DockerConfig dockerConfig;
@@ -29,14 +27,12 @@ public class HealthController {
 
     public HealthController(
             ExecutionService executionService,
-            DockerExecutionService dockerExecutionService,
             LanguageService languageService,
             ExecutionProperties executionProperties,
             DockerConfig dockerConfig,
             RateLimitFilter.RateLimitProperties rateLimitProperties
     ) {
         this.executionService = executionService;
-        this.dockerExecutionService = dockerExecutionService;
         this.languageService = languageService;
         this.executionProperties = executionProperties;
         this.dockerConfig = dockerConfig;
@@ -45,12 +41,13 @@ public class HealthController {
 
     @GetMapping("/api/health")
     public Map<String, Object> health() {
-        boolean dockerUp = dockerExecutionService.isDockerAvailable();
+        boolean dockerUp = executionService.isWorkerDockerAvailable();
         double uptimeSeconds = ManagementFactory.getRuntimeMXBean().getUptime() / 1000.0;
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", "ok");
         body.put("backend", "spring-boot");
+        body.put("workerMode", executionService.getWorkerMode());
         body.put("engine", dockerUp ? "docker" : (executionProperties.isPistonFallbackEnabled() ? "piston" : "unavailable"));
         body.put("dockerAvailable", dockerUp);
         body.put("pistonFallbackEnabled", executionProperties.isPistonFallbackEnabled());

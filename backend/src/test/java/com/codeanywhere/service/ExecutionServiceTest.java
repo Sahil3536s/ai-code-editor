@@ -5,6 +5,7 @@ import com.codeanywhere.dto.ExecutionRequest;
 import com.codeanywhere.dto.ExecutionResponse;
 import com.codeanywhere.exception.DockerUnavailableException;
 import com.codeanywhere.exception.ExecutionQueueFullException;
+import com.codeanywhere.exception.ExecutionTimeoutException;
 import com.codeanywhere.exception.PistonUnavailableException;
 import com.codeanywhere.model.ExecutionResult;
 import com.codeanywhere.util.ExecutionValidator;
@@ -42,6 +43,7 @@ class ExecutionServiceTest {
         props.setMaxConcurrent(maxConcurrent);
         props.setMaxQueueSize(maxQueueSize);
         props.setTimeoutMs(5000L);
+        props.setMaxQueueWaitMs(5000L);
         props.setPistonFallbackEnabled(true);
         return new ExecutionService(
                 new ExecutionValidator(languageService, props),
@@ -49,6 +51,53 @@ class ExecutionServiceTest {
                 pistonExecutionService,
                 props
         );
+    }
+
+    @Test
+    void enforcesMaxQueueWaitTimeWhenWorkerIsDelayed() throws Exception {
+        ExecutionProperties props = new ExecutionProperties();
+        props.setMaxConcurrent(1);
+        props.setMaxQueueSize(2);
+        props.setTimeoutMs(5000L);
+        props.setMaxQueueWaitMs(80L);
+
+        ExecutionService service = new ExecutionService(
+                new ExecutionValidator(languageService, props),
+                dockerExecutionService,
+                pistonExecutionService,
+                props
+        );
+
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+
+        when(dockerExecutionService.execute(any(), anyString(), anyString(), anyString()))
+                .thenAnswer(inv -> {
+                    entered.countDown();
+                    release.await(5, TimeUnit.SECONDS);
+                    return new ExecutionResult("id", "python", 0, "ok", "", false, 10L, "docker");
+                });
+
+        ExecutorService callers = Executors.newFixedThreadPool(2);
+        try {
+            Future<ExecutionResponse> first = callers.submit(() ->
+                    service.execute(new ExecutionRequest("print(1)", "python", "")));
+            assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
+
+            Future<ExecutionResponse> queued = callers.submit(() ->
+                    service.execute(new ExecutionRequest("print(2)", "python", "")));
+
+            Thread.sleep(150);
+            release.countDown();
+
+            assertThat(first.get(3, TimeUnit.SECONDS).success()).isTrue();
+            assertThatThrownBy(() -> queued.get(3, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(ExecutionTimeoutException.class);
+        } finally {
+            release.countDown();
+            callers.shutdownNow();
+            service.shutdown();
+        }
     }
 
     @Test
@@ -135,5 +184,39 @@ class ExecutionServiceTest {
             callers.shutdownNow();
             service.shutdown();
         }
+    }
+
+    @Test
+    void doesNotFallbackOnRuntimeErrorTimeoutOrWhenFallbackDisabled() {
+        ExecutionService service = createService(2, 5);
+        when(dockerExecutionService.execute(any(), anyString(), anyString(), anyString()))
+                .thenReturn(new ExecutionResult("id-rt", "python", 1, "", "ZeroDivisionError", false, 50L, "docker"))
+                .thenReturn(new ExecutionResult("id-to", "python", 124, "", "Execution timed out", true, 5000L, "docker"));
+
+        ExecutionResponse runtimeErr = service.execute(new ExecutionRequest("print(1/0)", "python", ""));
+        ExecutionResponse timeoutErr = service.execute(new ExecutionRequest("while True: pass", "python", ""));
+
+        assertThat(runtimeErr.errorType()).isEqualTo("RUNTIME_ERROR");
+        assertThat(timeoutErr.errorType()).isEqualTo("TIMEOUT");
+        verifyNoInteractions(pistonExecutionService);
+
+        ExecutionProperties disabledProps = new ExecutionProperties();
+        disabledProps.setMaxConcurrent(1);
+        disabledProps.setMaxQueueSize(1);
+        disabledProps.setPistonFallbackEnabled(false);
+        ExecutionService noFallbackService = new ExecutionService(
+                new ExecutionValidator(languageService, disabledProps),
+                dockerExecutionService,
+                pistonExecutionService,
+                disabledProps
+        );
+        when(dockerExecutionService.execute(any(), anyString(), anyString(), anyString()))
+                .thenThrow(new DockerUnavailableException("Docker offline"));
+
+        assertThatThrownBy(() -> noFallbackService.execute(new ExecutionRequest("print(1)", "python", "")))
+                .isInstanceOf(DockerUnavailableException.class);
+        verifyNoInteractions(pistonExecutionService);
+        noFallbackService.shutdown();
+        service.shutdown();
     }
 }

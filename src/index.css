@@ -22,6 +22,7 @@
   --glass-border: rgba(255, 255, 255, 0.5);
   --card-bg: rgba(255, 255, 255, 0.85);
   --card-hover-bg: rgba(255, 255, 255, 0.95);
+  --hover-bg: rgba(59, 130, 246, 0.08);
 }
 
 [data-theme='dark'] {
@@ -43,6 +44,7 @@
   --glass-border: rgba(255, 255, 255, 0.06);
   --card-bg: rgba(19, 24, 50, 0.7);
   --card-hover-bg: rgba(30, 40, 80, 0.85);
+  --hover-bg: rgba(56, 189, 248, 0.12);
 }
 
 /* ============================================================
@@ -412,10 +414,12 @@ div[title="Toggle Theme"]:hover {
 
 .typewriter {
   display: inline-block;
+  max-width: 100%;
   overflow: hidden;
   border-right: 3px solid var(--accent);
   white-space: nowrap;
   font-family: 'Inter', sans-serif;
+  font-size: clamp(1.45rem, 4.2vw, 2.5rem);
   font-weight: 900;
   letter-spacing: -1.2px;
   background: var(--gradient-text);
@@ -739,7 +743,7 @@ div[title="Toggle Theme"]:hover {
   position: relative; /* Anchor for absolute badges */
   background: var(--card-bg);
   border: 1px solid var(--glass-border);
-  padding: 24px;
+  padding: 28px 24px 22px;
   border-radius: 20px;
   display: flex;
   align-items: center;
@@ -816,11 +820,11 @@ div[title="Toggle Theme"]:hover {
    ============================================================ */
 .badge {
   position: absolute;
-  top: 14px;
-  right: 14px;
-  padding: 4px 10px;
+  top: 10px;
+  right: 12px;
+  padding: 3px 9px;
   border-radius: 999px;
-  font-size: 0.7rem;
+  font-size: 0.65rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -885,7 +889,17 @@ div[title="Toggle Theme"]:hover {
   }
 
   .nav-links {
-    display: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    order: 3;
+    width: 100%;
+  }
+
+  .nav-links a {
+    font-size: 13px;
+    padding: 6px 10px;
   }
 
   .landing-container > div:last-child {
@@ -937,4 +951,46 @@ div[title="Toggle Theme"]:hover {
 
 @keyframes spin {
   100% { transform: rotate(360deg); }
+}
+
+/* ============================================================
+   IDE RESPONSIVE LAYOUT (TABLET & MOBILE)
+   ============================================================ */
+@media (max-width: 900px) {
+  .ide-sidebar-panel {
+    width: 220px !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .ide-container {
+    position: relative;
+  }
+
+  .ide-sidebar-panel {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 50px;
+    z-index: 40;
+    width: min(260px, calc(100vw - 50px)) !important;
+    box-shadow: 6px 0 24px rgba(0, 0, 0, 0.25);
+  }
+
+  .ide-header {
+    height: auto !important;
+    min-height: 48px;
+    flex-wrap: wrap;
+    padding: 8px 10px !important;
+    gap: 6px !important;
+  }
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

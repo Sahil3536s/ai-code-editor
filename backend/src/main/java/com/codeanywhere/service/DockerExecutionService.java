@@ -33,8 +33,9 @@ import java.util.stream.Stream;
 
 @Slf4j
 @Service
-public class DockerExecutionService {
+public class DockerExecutionService implements ExecutionWorker {
 
+    private static final String CONTAINER_NAME_PATTERN = "^codeanywhere-[a-zA-Z0-9-]+$";
     private static final String TRUNCATION_NOTICE = "\n\n[Output truncated — exceeded maximum output size]";
     private static final Set<PosixFilePermission> DIR_PERMS = EnumSet.of(
             PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE,
@@ -51,6 +52,7 @@ public class DockerExecutionService {
     private final ExecutionProperties executionProperties;
     private final DockerCommandBuilder commandBuilder;
     private final Set<String> pulledImages = ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<String, Object> imagePullLocks = new ConcurrentHashMap<>();
 
     private volatile boolean dockerReady = false;
     private volatile long lastDockerCheckMs = 0L;
@@ -66,6 +68,7 @@ public class DockerExecutionService {
         this.commandBuilder = commandBuilder;
     }
 
+    @Override
     public ExecutionResult execute(
             LanguageConfig langConfig,
             String code,
@@ -73,7 +76,14 @@ public class DockerExecutionService {
             String executionId
     ) {
         String containerName = "codeanywhere-" + executionId;
-        Path workDir = resolveBaseTempDir().resolve(containerName);
+        if (!containerName.matches(CONTAINER_NAME_PATTERN)) {
+            throw new IllegalArgumentException("Invalid container name.");
+        }
+        Path baseTempDir = resolveBaseTempDir().toAbsolutePath().normalize();
+        Path workDir = baseTempDir.resolve(containerName).normalize();
+        if (!workDir.startsWith(baseTempDir)) {
+            throw new IllegalStateException("Resolved execution directory escaped base directory.");
+        }
         long startNs = System.nanoTime();
 
         try {
@@ -114,6 +124,11 @@ public class DockerExecutionService {
         } finally {
             cleanupWorkspace(workDir, containerName, executionId);
         }
+    }
+
+    @Override
+    public boolean isAvailable() {
+        return isDockerAvailable();
     }
 
     public boolean isDockerAvailable() {
@@ -157,38 +172,44 @@ public class DockerExecutionService {
         if (pulledImages.contains(image)) {
             return;
         }
-        try {
-            QuickCommandResult inspect = runQuickCommand(
-                    commandBuilder.buildInspectImageCommand(image),
-                    5_000L
-            );
-            if (inspect.exitCode() == 0) {
-                pulledImages.add(image);
+        Object lock = imagePullLocks.computeIfAbsent(image, k -> new Object());
+        synchronized (lock) {
+            if (pulledImages.contains(image)) {
                 return;
             }
-        } catch (Exception ignored) {
-            // Fall through to pull
-        }
-
-        log.info("[docker] Pulling image {} (first use)...", image);
-        try {
-            QuickCommandResult pull = runQuickCommand(
-                    commandBuilder.buildPullImageCommand(image),
-                    dockerConfig.getPullTimeoutMs()
-            );
-            if (pull.exitCode() != 0) {
-                if (isDaemonConnectivityFailure(pull.stderr())) {
-                    dockerReady = false;
-                    throw new DockerUnavailableException("Docker daemon unreachable while pulling image " + image);
+            try {
+                QuickCommandResult inspect = runQuickCommand(
+                        commandBuilder.buildInspectImageCommand(image),
+                        5_000L
+                );
+                if (inspect.exitCode() == 0) {
+                    pulledImages.add(image);
+                    return;
                 }
-                throw new DockerUnavailableException("Failed to pull Docker image " + image);
+            } catch (Exception ignored) {
+                // Fall through to pull
             }
-            pulledImages.add(image);
-            log.info("[docker] Image {} ready.", image);
-        } catch (DockerUnavailableException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            throw new DockerUnavailableException("Failed to pull Docker image " + image, ex);
+
+            log.info("[docker] Pulling image {} (first use)...", image);
+            try {
+                QuickCommandResult pull = runQuickCommand(
+                        commandBuilder.buildPullImageCommand(image),
+                        dockerConfig.getPullTimeoutMs()
+                );
+                if (pull.exitCode() != 0) {
+                    if (isDaemonConnectivityFailure(pull.stderr())) {
+                        dockerReady = false;
+                        throw new DockerUnavailableException("Docker daemon unreachable while pulling image " + image);
+                    }
+                    throw new DockerUnavailableException("Failed to pull Docker image " + image);
+                }
+                pulledImages.add(image);
+                log.info("[docker] Image {} ready.", image);
+            } catch (DockerUnavailableException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                throw new DockerUnavailableException("Failed to pull Docker image " + image, ex);
+            }
         }
     }
 
@@ -299,34 +320,46 @@ public class DockerExecutionService {
     }
 
     private void killContainer(String containerName) {
+        boolean wasInterrupted = Thread.interrupted();
         try {
             runQuickCommand(commandBuilder.buildKillCommand(containerName), 5_000L);
         } catch (Exception ignored) {
             // Best-effort daemon kill
+        } finally {
+            if (wasInterrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
     private void cleanupWorkspace(Path workDir, String containerName, String executionId) {
+        boolean wasInterrupted = Thread.interrupted();
         try {
-            if (Files.exists(workDir)) {
-                try (Stream<Path> walk = Files.walk(workDir)) {
-                    walk.sorted(Comparator.reverseOrder()).forEach(path -> {
-                        try {
-                            Files.deleteIfExists(path);
-                        } catch (IOException e) {
-                            log.warn("[cleanup:{}] Failed to delete {}: {}", shortId(executionId), path, e.getMessage());
-                        }
-                    });
+            try {
+                if (Files.exists(workDir)) {
+                    try (Stream<Path> walk = Files.walk(workDir)) {
+                        walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                            try {
+                                Files.deleteIfExists(path);
+                            } catch (IOException e) {
+                                log.warn("[cleanup:{}] Failed to delete {}: {}", shortId(executionId), path, e.getMessage());
+                            }
+                        });
+                    }
                 }
+            } catch (IOException ex) {
+                log.warn("[cleanup:{}] Workspace removal failed: {}", shortId(executionId), ex.getMessage());
             }
-        } catch (IOException ex) {
-            log.warn("[cleanup:{}] Workspace removal failed: {}", shortId(executionId), ex.getMessage());
-        }
 
-        try {
-            runQuickCommand(commandBuilder.buildForceRemoveCommand(containerName), 5_000L);
-        } catch (Exception ignored) {
-            // Expected when --rm already removed the container
+            try {
+                runQuickCommand(commandBuilder.buildForceRemoveCommand(containerName), 5_000L);
+            } catch (Exception ignored) {
+                // Expected when --rm already removed the container
+            }
+        } finally {
+            if (wasInterrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -334,7 +367,10 @@ public class DockerExecutionService {
         try {
             Files.createDirectories(workDir);
             applyPosixPermissionsIfSupported(workDir, DIR_PERMS);
-            Path sourceFile = workDir.resolve(filename);
+            Path sourceFile = workDir.resolve(filename).normalize();
+            if (!sourceFile.startsWith(workDir)) {
+                throw new IllegalStateException("Invalid source filename path.");
+            }
             Files.writeString(sourceFile, code, StandardCharsets.UTF_8);
             applyPosixPermissionsIfSupported(sourceFile, FILE_PERMS);
         } catch (IOException ex) {
@@ -357,7 +393,7 @@ public class DockerExecutionService {
         if (configured != null && !configured.isBlank()) {
             return Path.of(configured);
         }
-        return Path.of(System.getProperty("java.io.tmpdir"));
+        return Path.of(System.getProperty("java.io.tmpdir"), "codeanywhere-workspaces");
     }
 
     private String resolveHostCodeDir(Path workDir, String containerName) {

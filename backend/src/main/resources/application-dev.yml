@@ -1,0 +1,15 @@
+spring:
+  config:
+    import: optional:file:.env[.properties],optional:file:../.env[.properties]
+
+app:
+  security:
+    require-auth-for-execute: false
+    require-auth-for-ai: false
+    swagger-enabled: true
+
+springdoc:
+  swagger-ui:
+    enabled: true
+  api-docs:
+    enabled: true

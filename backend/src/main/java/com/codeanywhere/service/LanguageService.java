@@ -21,6 +21,7 @@ public class LanguageService {
         register(map, new LanguageConfig(
                 "python",
                 "Python 3.11",
+                "3.11.18",
                 ".py",
                 "main.py",
                 "python",
@@ -34,6 +35,7 @@ public class LanguageService {
         register(map, new LanguageConfig(
                 "javascript",
                 "JavaScript (Node 20)",
+                "20.20.2",
                 ".js",
                 "main.js",
                 "javascript",
@@ -46,12 +48,19 @@ public class LanguageService {
 
         register(map, new LanguageConfig(
                 "typescript",
-                "TypeScript (Deno)",
+                "TypeScript (Deno 2.1.4)",
+                "2.1.4 (TS 5.6.2)",
                 ".ts",
                 "main.ts",
                 "typescript",
-                "denoland/deno:alpine",
-                () -> List.of("deno", "run", "--no-remote", "--allow-read=/code", "/code/main.ts"),
+                "denoland/deno:2.1.4",
+                () -> List.of(
+                        "sh", "-c",
+                        compileAndRun(
+                                "NO_COLOR=1 DENO_DIR=/tmp/deno deno check --no-lock /code/main.ts",
+                                "NO_COLOR=1 DENO_DIR=/tmp/deno deno run --no-remote --allow-read=/code /code/main.ts"
+                        )
+                ),
                 false,
                 "typescript",
                 "5.0.3"
@@ -60,6 +69,7 @@ public class LanguageService {
         register(map, new LanguageConfig(
                 "java",
                 "Java 21",
+                "21.0.13.1",
                 ".java",
                 "Main.java",
                 "java",
@@ -79,6 +89,7 @@ public class LanguageService {
         register(map, new LanguageConfig(
                 "cpp",
                 "C++ (GCC 12)",
+                "12.5.0",
                 ".cpp",
                 "main.cpp",
                 "cpp",
@@ -98,6 +109,7 @@ public class LanguageService {
         register(map, new LanguageConfig(
                 "c",
                 "C (GCC 12)",
+                "12.5.0",
                 ".c",
                 "main.c",
                 "c",
@@ -116,12 +128,19 @@ public class LanguageService {
 
         register(map, new LanguageConfig(
                 "go",
-                "Go 1.22",
+                "Go 1.19",
+                "1.19.13",
                 ".go",
                 "main.go",
                 "go",
-                "golang:1.22-alpine",
-                () -> List.of("sh", "-c", "HOME=/tmp GOPATH=/tmp/go go run /code/main.go"),
+                "golang:1.19-alpine",
+                () -> List.of(
+                        "sh", "-c",
+                        compileAndRun(
+                                "HOME=/tmp GOPATH=/tmp/go GOCACHE=/tmp/gocache GOMAXPROCS=1 go build -p 1 -o /tmp/prog /code/main.go",
+                                "GOMAXPROCS=1 /tmp/prog"
+                        )
+                ),
                 false,
                 "go",
                 "1.16.2"
@@ -129,11 +148,12 @@ public class LanguageService {
 
         register(map, new LanguageConfig(
                 "rust",
-                "Rust (stable)",
+                "Rust 1.84",
+                "1.84.1",
                 ".rs",
                 "main.rs",
                 "rust",
-                "rust:slim",
+                "rust:1.84-slim",
                 () -> List.of(
                         "sh", "-c",
                         compileAndRun(
@@ -148,11 +168,12 @@ public class LanguageService {
 
         register(map, new LanguageConfig(
                 "ruby",
-                "Ruby 3",
+                "Ruby 3.3",
+                "3.3.14",
                 ".rb",
                 "main.rb",
                 "ruby",
-                "ruby:3-slim",
+                "ruby:3.3-slim",
                 () -> List.of("ruby", "/code/main.rb"),
                 false,
                 "ruby",
@@ -161,11 +182,12 @@ public class LanguageService {
 
         register(map, new LanguageConfig(
                 "php",
-                "PHP 8",
+                "PHP 8.3",
+                "8.3.37",
                 ".php",
                 "main.php",
                 "php",
-                "php:8-cli-alpine",
+                "php:8.3-cli-alpine",
                 () -> List.of("php", "/code/main.php"),
                 false,
                 "php",
@@ -175,6 +197,7 @@ public class LanguageService {
         register(map, new LanguageConfig(
                 "react",
                 "React / HTML",
+                "React 18 (Browser Preview)",
                 ".jsx",
                 "App.jsx",
                 "javascript",
@@ -193,7 +216,7 @@ public class LanguageService {
     }
 
     private static String compileAndRun(String compileCmd, String runCmd) {
-        return compileCmd + " 2>/tmp/cerr\n"
+        return compileCmd + " >/tmp/cerr 2>&1\n"
                 + "if [ $? -ne 0 ]; then printf 'Compilation error:\\n'; cat /tmp/cerr; exit 1; fi\n"
                 + runCmd;
     }
@@ -208,7 +231,7 @@ public class LanguageService {
     public List<LanguageInfo> getSupportedLanguages() {
         return registry.values().stream()
                 .filter(cfg -> !cfg.isWeb())
-                .map(cfg -> new LanguageInfo(cfg.id(), cfg.label(), cfg.extension(), cfg.monacoLang()))
+                .map(cfg -> new LanguageInfo(cfg.id(), cfg.label(), cfg.runtimeVersion(), cfg.extension(), cfg.monacoLang()))
                 .toList();
     }
 

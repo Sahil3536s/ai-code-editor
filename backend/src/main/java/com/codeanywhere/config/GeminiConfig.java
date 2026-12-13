@@ -12,10 +12,12 @@ import org.springframework.web.client.RestClient;
 @ConfigurationProperties(prefix = "app.gemini")
 public class GeminiConfig {
     private String apiKey = "";
-    private String model = "gemini-2.5-flash";
+    private String model = "gemini-3.5-flash-lite";
     private String baseUrl = "https://generativelanguage.googleapis.com/v1beta";
     private int timeoutMs = 30_000;
     private int maxPromptBytes = 16_384;
+    private int maxErrorBytes = 16_384;
+    private int maxResponseBytes = 65_536;
 
     @Bean(name = "geminiRestClient")
     public RestClient geminiRestClient() {

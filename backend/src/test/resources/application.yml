@@ -1,0 +1,22 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:codeanywhere_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+app:
+  jwt:
+    secret: test-only-jwt-signing-secret-at-least-32-bytes-long
+    expiration-seconds: 3600
+    issuer: codeanywhere
+  security:
+    require-auth-for-execute: false
+    require-auth-for-ai: false
+    swagger-enabled: true

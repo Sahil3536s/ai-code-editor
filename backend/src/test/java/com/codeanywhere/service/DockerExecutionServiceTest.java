@@ -19,8 +19,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -180,6 +185,116 @@ class DockerExecutionServiceTest {
         assertThat(truncated).contains("[Output truncated");
     }
 
+    @Test
+    void concurrentEnsureImageOnlyPullsUnseenImageOnce() throws Exception {
+        DockerConfig dockerConfig = new DockerConfig();
+        ExecutionProperties execProps = new ExecutionProperties();
+        AtomicInteger pullCount = new AtomicInteger(0);
+        AtomicInteger inspectCount = new AtomicInteger(0);
+
+        DockerExecutionService service = new DockerExecutionService(
+                dockerConfig, execProps, new DockerCommandBuilder(dockerConfig)
+        ) {
+            @Override
+            protected QuickCommandResult runQuickCommand(List<String> command, long timeoutMs) {
+                if (command.size() >= 2 && "inspect".equals(command.get(2))) {
+                    inspectCount.incrementAndGet();
+                    return new QuickCommandResult(1, "", "No such image");
+                }
+                if (command.size() >= 2 && "pull".equals(command.get(1))) {
+                    pullCount.incrementAndGet();
+                    try {
+                        Thread.sleep(60);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return new QuickCommandResult(0, "Pulled", "");
+                }
+                return new QuickCommandResult(0, "ok", "");
+            }
+        };
+
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        CountDownLatch ready = new CountDownLatch(4);
+        CountDownLatch go = new CountDownLatch(1);
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    go.await();
+                    service.ensureImage("golang:1.19-alpine");
+                    return null;
+                }));
+            }
+            assertThat(ready.await(2, TimeUnit.SECONDS)).isTrue();
+            go.countDown();
+            for (Future<?> f : futures) {
+                f.get(3, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(inspectCount.get()).isEqualTo(1);
+        assertThat(pullCount.get()).isEqualTo(1);
+    }
+
+    @Test
+    void killsAndRemovesContainerWhenWorkerThreadIsCancelled() {
+        DockerConfig dockerConfig = new DockerConfig();
+        dockerConfig.setTempDir(tempDir.toString());
+        ExecutionProperties execProps = new ExecutionProperties();
+        execProps.setTimeoutMs(5000L);
+
+        AtomicBoolean killCalled = new AtomicBoolean(false);
+        AtomicBoolean rmCalled = new AtomicBoolean(false);
+        AtomicBoolean destroyed = new AtomicBoolean(false);
+
+        DockerExecutionService service = new DockerExecutionService(
+                dockerConfig, execProps, new DockerCommandBuilder(dockerConfig)
+        ) {
+            @Override
+            protected QuickCommandResult runQuickCommand(List<String> command, long timeoutMs) {
+                if (command.contains("kill")) {
+                    killCalled.set(true);
+                }
+                if (command.contains("rm") && command.contains("-f")) {
+                    rmCalled.set(true);
+                }
+                return new QuickCommandResult(0, "ok", "");
+            }
+
+            @Override
+            protected Process startProcess(List<String> command) {
+                return new FakeProcess(130, "", "", false, new ByteArrayOutputStream()) {
+                    @Override
+                    public boolean waitFor(long timeout, TimeUnit unit) throws InterruptedException {
+                        throw new InterruptedException("Client cancelled");
+                    }
+
+                    @Override
+                    public Process destroyForcibly() {
+                        destroyed.set(true);
+                        return this;
+                    }
+                };
+            }
+        };
+
+        LanguageConfig python = languageService.findById("python").orElseThrow();
+        ExecutionResult result = service.execute(python, "while True: pass", "", "exec-cancel");
+
+        // Clear interrupt flag on test runner thread after verifying it was preserved
+        boolean interrupted = Thread.interrupted();
+        assertThat(interrupted).isTrue();
+        assertThat(result.exitCode()).isEqualTo(130);
+        assertThat(killCalled.get()).isTrue();
+        assertThat(rmCalled.get()).isTrue();
+        assertThat(destroyed.get()).isTrue();
+        assertThat(Files.exists(tempDir.resolve("codeanywhere-exec-cancel"))).isFalse();
+    }
+
     private static class FakeProcess extends Process {
         private final int exitCode;
         private final InputStream stdout;
@@ -216,7 +331,7 @@ class DockerExecutionServiceTest {
         }
 
         @Override
-        public boolean waitFor(long timeout, TimeUnit unit) {
+        public boolean waitFor(long timeout, TimeUnit unit) throws InterruptedException {
             return !simulateTimeout;
         }
 

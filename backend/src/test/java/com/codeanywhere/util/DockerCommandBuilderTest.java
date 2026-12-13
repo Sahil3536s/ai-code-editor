@@ -42,7 +42,7 @@ class DockerCommandBuilderTest {
                 "--pids-limit=64",
                 "--ulimit=nofile=512:512",
                 "--read-only",
-                "--tmpfs=/tmp:size=32m,nosuid,uid=65534,gid=65534",
+                "--tmpfs=/tmp:size=32m,nosuid,nodev,exec,uid=65534,gid=65534",
                 "-v", "/tmp/codeanywhere-123:/code:ro",
                 "--user=65534:65534",
                 "--security-opt=no-new-privileges",
