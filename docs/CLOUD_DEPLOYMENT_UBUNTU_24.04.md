@@ -1,6 +1,6 @@
 # CodeAnywhere — Ubuntu 24.04 Cloud Deployment Guide
 
-This runbook prepares CodeAnywhere for a real Ubuntu 24.04 LTS cloud VPS using `docker-compose.prod.yml` with Caddy automatic HTTPS (`--profile https`), Nginx reverse proxying, PostgreSQL 16 persistent storage, and an isolated execution worker.
+This runbook prepares CodeAnywhere for a real Ubuntu 24.04 LTS cloud VPS using `docker-compose.prod.yml` with Caddy automatic HTTPS (`--profile https`), Nginx reverse proxying, **MySQL 8.4 LTS** persistent storage, and an isolated execution worker.
 
 > **Important:** Restrict initial access to trusted testers before opening anonymous or public signups.
 
@@ -41,7 +41,7 @@ docker --version && docker compose version
 ---
 
 ## 3. Firewall Rules (`ufw`) & Trusted-Tester Access
-Never publish PostgreSQL (`5432`), Spring Boot API (`3001`), execution worker (`3002`), or unencrypted internal Nginx (`8080`) publicly.
+Never publish MySQL (`3306`), Spring Boot API (`3001`), execution worker (`3002`), or unencrypted internal Nginx (`8080`) publicly.
 
 ```bash
 sudo ufw default deny incoming
@@ -81,7 +81,7 @@ chmod 600 .env
 
 Generate cryptographic secrets and edit `.env` (never commit `.env`):
 ```bash
-openssl rand -hex 32   # Use distinct outputs for POSTGRES_PASSWORD, JWT_SECRET, WORKER_AUTH_TOKEN
+openssl rand -hex 32   # Use distinct outputs for MYSQL_PASSWORD, MYSQL_ROOT_PASSWORD, JWT_SECRET, WORKER_AUTH_TOKEN
 ```
 Verify these key settings in `.env`:
 - `SITE_ADDRESS=editor.example.com`
@@ -139,34 +139,42 @@ docker compose -f docker-compose.prod.yml --profile https ps
 ---
 
 ## 8. Database Backup & Restore Drills
-PostgreSQL data is persisted in `postgres_prod_data` (survives restarts and `docker compose down`; never pass `-v` in production).
+MySQL data is persisted in `mysql_prod_data` (survives restarts and `docker compose down`; never pass `-v` in production).
 
 ```bash
-# Manual backup
-./scripts/backup-db.sh
+# Manual backup (requires root maintenance password; uses --single-transaction --hex-blob)
+MYSQL_ROOT_PASSWORD="<your_root_password>" ./scripts/backup-db.sh
 
 # Test restore into running production DB (after taking a fresh snapshot)
-./scripts/restore-db.sh ./backups/codeanywhere_YYYYMMDD_HHMMSS.dump
+MYSQL_ROOT_PASSWORD="<your_root_password>" ./scripts/restore-db.sh ./backups/codeanywhere_YYYYMMDD_HHMMSS.sql.gz
 ```
-Schedule daily backups via `crontab -e`:
+Schedule daily backups via `crontab -e` (sourcing secrets cleanly from `.env` outside command lines):
 ```cron
-0 2 * * * cd /path/to/ai-code-editor && ./scripts/backup-db.sh >> /var/log/codeanywhere-backup.log 2>&1
+0 2 * * * cd /path/to/ai-code-editor && set -a && . ./.env && set +a && ./scripts/backup-db.sh >> /var/log/codeanywhere-backup.log 2>&1
 ```
 
 ---
 
+## 8A. Managed MySQL 8.4 Services (RDS, Cloud SQL, Azure Database)
+If you replace the bundled `mysql:8.4` container with a managed cloud MySQL 8.4 service instead of `docker-compose.prod.yml`:
+- Ensure schema/database creation uses `CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs` and UTC timezone (`time_zone = '+00:00'`), matching `hibernate.jdbc.time_zone: UTC`.
+- Even if a managed MySQL 8.4 provider defaults to case-insensitive `utf8mb4_0900_ai_ci`, Flyway migration `db/migration/mysql/V2__enforce_case_sensitive_file_paths.sql` explicitly alters `project_files.file_path` to `CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs` so `src/Main.java` and `src/main.java` remain distinct.
+- Require TLS/SSL (`useSSL=true` / `sslMode=REQUIRED` depending on provider CA) and remove `allowPublicKeyRetrieval=true` in managed cloud JDBC URLs.
+
+---
+
 ## 9. Docker Socket Risk & Separate-Worker-VM Migration Plan
-- **Single-VM Risk:** `execution-worker` mounts `/var/run/docker.sock` to launch sandboxed compiler containers. While `backend` has zero socket access and compiler containers run unprivileged (`65534:65534`, `--network=none`, `--read-only`, `--cap-drop=ALL`), a Linux kernel or container-runtime escape inside `execution-worker` could compromise the host VM (including Postgres).
+- **Single-VM Risk:** `execution-worker` mounts `/var/run/docker.sock` to launch sandboxed compiler containers. While `backend` has zero socket access and compiler containers run unprivileged (`65534:65534`, `--network=none`, `--read-only`, `--cap-drop=ALL`), a Linux kernel or container-runtime escape inside `execution-worker` could compromise the host VM (including MySQL).
 - **Separate-Worker-VM Migration (for Public Multi-Tenant Launch):**
   1. Provision a dedicated Worker VM in the same private VPC with Docker (prefer **rootless Docker** or **gVisor `runsc`** runtime).
-  2. Run only the worker on that VM (`SPRING_PROFILES_ACTIVE=worker`, `WORKER_ENABLED=true`, `WORKER_AUTH_TOKEN`, port `3002`), with **no** PostgreSQL, `JWT_SECRET`, or `GEMINI_API_KEY`.
+  2. Run only the worker on that VM (`SPRING_PROFILES_ACTIVE=worker`, `WORKER_ENABLED=true`, `WORKER_AUTH_TOKEN`, port `3002`), with **no** MySQL credentials, `JWT_SECRET`, or `GEMINI_API_KEY`.
   3. Restrict firewall on the Worker VM (`ufw allow from <APP_VM_PRIVATE_IP> to any port 3002 proto tcp`).
   4. On the App VM, remove `execution-worker` from `docker-compose.prod.yml` and set `EXECUTION_WORKER_URL=http://<WORKER_VM_PRIVATE_IP>:3002`.
 
 ---
 
 ## 10. Restart, Update & Rollback Procedures
-- **Safe Rolling Update (preserves `postgres_prod_data` & `caddy_data`):**
+- **Safe Rolling Update (preserves `mysql_prod_data` & `caddy_data`):**
   ```bash
   git pull --ff-only
   docker compose -f docker-compose.prod.yml --profile https up --build -d
@@ -177,8 +185,8 @@ Schedule daily backups via `crontab -e`:
   ```
 - **Rollback:**
   ```bash
-  ./scripts/backup-db.sh
+  set -a && . ./.env && set +a && ./scripts/backup-db.sh
   git checkout <previous-known-good-tag>
   docker compose -f docker-compose.prod.yml --profile https up --build -d
-  # Only if a breaking schema change occurred: ./scripts/restore-db.sh ./backups/<pre-upgrade>.dump
+  # Only if a breaking schema change occurred: ./scripts/restore-db.sh ./backups/<pre-upgrade>.sql.gz
   ```

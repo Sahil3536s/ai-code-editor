@@ -24,11 +24,11 @@
 - **React Preview XSS Isolation (`src/App.jsx`, `src/ideHelpers.js`):** Renders user HTML/JSX inside `<iframe sandbox="allow-scripts">` (no `allow-same-origin`, no `allow-top-navigation`, no `allow-forms`), ensuring opaque-origin isolation (verified blocked `window.parent.localStorage` with `SecurityError`). JSX syntax errors render via `element.textContent` instead of HTML string interpolation.
 
 ### Container Sandbox, Secrets & Infrastructure Hardening
-- **No Shell Interpolation:** `DockerCommandBuilder` constructs explicit `List<String>` arguments (`ProcessBuilder`) with `env.clear()` populated only from `SAFE_ENV_KEYS` (never `JWT_SECRET`, `POSTGRES_PASSWORD`, `GEMINI_API_KEY`, or `WORKER_AUTH_TOKEN`).
+- **No Shell Interpolation:** `DockerCommandBuilder` constructs explicit `List<String>` arguments (`ProcessBuilder`) with `env.clear()` populated only from `SAFE_ENV_KEYS` (never `JWT_SECRET`, `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `SPRING_DATASOURCE_PASSWORD`, `GEMINI_API_KEY`, or `WORKER_AUTH_TOKEN`).
 - **Sandbox Container Flags:** `--network=none`, `--read-only`, `--tmpfs=/tmp:size=32m,nosuid,nodev,exec,uid=65534,gid=65534`, `-v <dir>:/code:ro`, `--user=65534:65534`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--memory=128m`, `--memory-swap=128m`, `--cpus=0.5`, `--pids-limit=64`, `--ulimit=nofile=512:512`, `--log-driver=none`.
 - **Non-Socket API Container:** `codeanywhere-backend-prod` runs as `appuser`, `read_only: true`, `cap_drop: [ALL]`, `Mounts=[]`.
 - **Worker Isolation (`codeanywhere-worker-prod`):** Resides on `execution-net` (`internal: true`), authenticates via constant-time `X-Worker-Token` comparison (`MessageDigest.isEqual`), scopes bind mount to `/tmp/codeanywhere-workspaces`, and holds **zero** DB/JWT/Gemini secrets.
-- **Database & Backup Hygiene:** PostgreSQL has zero host port bindings in `docker-compose.prod.yml`; `.gitignore` excludes `.env`, `.env.*`, and backup dumps should be stored with restricted permissions (`chmod 600`) / encrypted off-host.
+- **Database & Backup Hygiene:** MySQL 8.4 LTS has zero host port bindings in `docker-compose.prod.yml` (`db-net` internal only); runtime backend connects with least-privilege `MYSQL_USER` (scoped strictly to `codeanywhere.*`), while `MYSQL_ROOT_PASSWORD` is isolated to administrative backup/restore operations (`MYSQL_PWD` env rather than CLI args). `.gitignore` excludes `.env`, `.env.*`, `backups/`, and `*.dump`.
 
 ---
 
@@ -38,7 +38,7 @@
 - Unauthenticated protected routes & `prod` execution/AI routes returned `401 UNAUTHORIZED`.
 - Invalid, tampered, and expired HS256 JWTs returned `401 UNAUTHORIZED`.
 - Spoofed `X-Forwarded-For` ignored unless `remoteAddr` matches `TRUSTED_PROXIES`.
-- Live Python sandbox probe inside container confirmed `UID=65534`, `GID=65534`, zero app secrets in `os.environ`, outbound network (`1.1.1.1:80`) and DB (`127.0.0.1:5432`) blocked (`OSError` / `ConnectionRefusedError`), `/code` read-only (`OSError`), and `/etc/shadow` denied (`PermissionError`).
+- Live Python sandbox probe inside container confirmed `UID=65534`, `GID=65534`, zero app secrets in `os.environ`, outbound network (`1.1.1.1:80`) and DB (`127.0.0.1:3306` / `5432`) blocked (`OSError` / `ConnectionRefusedError`), `/code` read-only (`OSError`), and `/etc/shadow` denied (`PermissionError`).
 - Live browser HTML/JS probe inside React preview confirmed parent `localStorage` access blocked (`ISOLATED:SecurityError`).
 - Gemini AI secret scan (`2026-12-13`) confirmed `GEMINI_API_KEY` is excluded from Git (`.env`, `backend/.env`), absent from `dist/assets/*.js`, absent from `codeanywhere-worker-prod` env, and absent from application logs even during invalid-key HTTP `400` / backend `502` failure paths.
 

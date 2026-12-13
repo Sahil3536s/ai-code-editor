@@ -8,10 +8,10 @@ spring:
   application:
     name: codeanywhere-backend
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/codeanywhere}
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/codeanywhere?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&useUnicode=true&characterEncoding=UTF-8}
     username: ${SPRING_DATASOURCE_USERNAME:codeanywhere}
     password: ${SPRING_DATASOURCE_PASSWORD:codeanywhere}
-    driver-class-name: org.postgresql.Driver
+    driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       maximum-pool-size: ${DB_POOL_MAX:15}
       minimum-idle: ${DB_POOL_MIN_IDLE:2}
@@ -20,9 +20,13 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
   flyway:
     enabled: true
-    locations: classpath:db/migration
+    locations: classpath:db/migration/mysql
 
 management:
   endpoints:

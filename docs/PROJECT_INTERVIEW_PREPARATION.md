@@ -1,6 +1,6 @@
 # CodeAnywhere â€” Complete Project Interview Preparation Guide
 
-This guide is built directly from the verified **CodeAnywhere** repository source code, SQL migrations, Docker/Nginx/Caddy configurations, automated test suite (`65/65` backend tests + `4/4` frontend unit tests), and live verification results. Every class name, endpoint, flag, limitation, and debugging story matches the actual implementation.
+This guide is built directly from the verified **CodeAnywhere** repository source code, SQL migrations, Docker/Nginx/Caddy configurations, automated test suite (`66/66` backend tests + `4/4` frontend unit tests), and live verification results. Every class name, endpoint, flag, limitation, and debugging story matches the actual implementation.
 
 ---
 
@@ -24,7 +24,7 @@ This guide is built directly from the verified **CodeAnywhere** repository sourc
 
 ### What Is Actually Implemented
 - **Frontend IDE:** React 19 (`19.2.0`), Vite 7 (`7.3.1`), Monaco Editor (`@monaco-editor/react` `4.7.0`), Lucide icons (`0.563.0`), CSS dark/light theme support, tab management, unsaved draft tracking (`*` badge + `beforeunload` warning), `Ctrl/Cmd+S` save, `Ctrl/Cmd+Enter` run, responsive Explorer/AI drawers, and a client-side sandboxed React/HTML live preview (`<iframe sandbox="allow-scripts">`).
-- **Backend API & Execution Worker:** Java 21, Spring Boot `3.3.4` (`spring-boot-starter-web`, `validation`, `security`, `actuator`, `data-jpa`), PostgreSQL 16, Flyway (`V1__init_schema.sql`), HikariCP connection pooling (`max=15`, `minIdle=2`), `jjwt 0.12.6` (HS256 JWT), `BCryptPasswordEncoder(12)`, and Springdoc OpenAPI 3 (`2.6.0`, disabled in `prod` via `SWAGGER_ENABLED=false`).
+- **Backend API & Execution Worker:** Java 21, Spring Boot `3.3.4` (`spring-boot-starter-web`, `validation`, `security`, `actuator`, `data-jpa`), MySQL 8.4 LTS (`utf8mb4_0900_as_cs`), Flyway (`db/migration/mysql/V1__init_schema.sql`), HikariCP connection pooling (`max=15`, `minIdle=2`), `jjwt 0.12.6` (HS256 JWT), `BCryptPasswordEncoder(12)`, and Springdoc OpenAPI 3 (`2.6.0`, disabled in `prod` via `SWAGGER_ENABLED=false`).
 - **Sandboxed Execution Engine:** Isolated `worker` Spring Boot profile (`WorkerController`, `DockerExecutionService`, `DockerCommandBuilder`) invoking Docker Engine CLI via `ProcessBuilder` with strict argument arrays and hardened container flags (`--network=none`, `--read-only`, `--tmpfs=/tmp:size=32m,nosuid,nodev,exec,uid=65534,gid=65534`, `-v ...:/code:ro`, `--user=65534:65534`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--memory=128m`, `--memory-swap=128m`, `--cpus=0.5`, `--pids-limit=64`, `--ulimit=nofile=512:512`, `--log-driver=none`).
 - **Supported Runtimes (10 Server-Side Docker + 1 Client-Side Browser Sandbox):** Python `3.11.18`, JavaScript `Node 20.20.2`, TypeScript `Deno 2.1.4 (TS 5.6.2)`, Java `21.0.13.1`, C++ `GCC 12.5.0`, C `GCC 12.5.0`, Go `1.19.13`, Rust `1.84.1`, Ruby `3.3.14`, PHP `8.3.37`, and React/HTML (`React 18.3.1` + `@babel/standalone 7.26.4` inside sandboxed iframe).
 - **Concurrency & Rate Limiting:** Bounded `ThreadPoolExecutor` (`core=5, max=5, ArrayBlockingQueue(20), AbortPolicy`), queue wait limit (`5000ms`), and sliding-window `RateLimitFilter` (`15/min` execute, `20/min` AI, `60/min` general) with bounded bucket eviction (`maxTrackedBuckets=10000`) and right-to-left `X-Forwarded-For` proxy trust (`TRUSTED_PROXIES`).
@@ -42,16 +42,16 @@ This guide is built directly from the verified **CodeAnywhere** repository sourc
 ## 2. Spoken Project Introductions (30s, 1m, 2m)
 
 ### 30-Second Introduction (Quick Elevator Pitch)
-> "I built **CodeAnywhere**, a full-stack online code editor and sandboxed multi-language compiler using **React 19, Monaco Editor, Java 21, Spring Boot 3, PostgreSQL, and Docker**. Users can register accounts, manage multi-file projects, execute code across 10 compiled and interpreted languages inside isolated `--network=none` containers, preview React JSX live in a sandboxed iframe, and use a server-side **Google Gemini AI** assistant to explain, debug, and optimize their codeâ€”all without exposing execution containers or API keys to the browser or database."
+> "I built **CodeAnywhere**, a full-stack online code editor and sandboxed multi-language compiler using **React 19, Monaco Editor, Java 21, Spring Boot 3, MySQL 8.4, and Docker**. Users can register accounts, manage multi-file projects, execute code across 10 compiled and interpreted languages inside isolated `--network=none` containers, preview React JSX live in a sandboxed iframe, and use a server-side **Google Gemini AI** assistant to explain, debug, and optimize their code — all without exposing execution containers or API keys to the browser or database."
 
 ### 1-Minute Introduction (Standard HR / Initial Technical Screening)
-> "**CodeAnywhere** is a cloud-based multi-file IDE and sandboxed code execution platform that I architected with **React 19 and Monaco Editor** on the frontend, and **Java 21 + Spring Boot 3 + PostgreSQL 16** on the backend.
-> Users authenticate using BCrypt-hashed passwords and stateless JWT tokens to create, save, rename, and organize multi-file projects persisted via Spring Data JPA and Flyway migrations. When a user runs codeâ€”across 10 languages like Java, Python, C++, Go, Rust, or TypeScriptâ€”the Spring Boot API does not run it directly and does not even mount the Docker socket. Instead, it queues requests in a bounded `ThreadPoolExecutor` and forwards them over an internal Docker network to a dedicated execution worker service using a constant-time `X-Worker-Token`. That worker runs each submission in an ephemeral non-root Docker container with no network access, a read-only filesystem, `128 MB` memory caps, and strict PID/CPU/timeout limits. We also include a sandboxed client-side React live preview and a server-side Gemini AI integration keeping the API key strictly on the backend."
+> "**CodeAnywhere** is a cloud-based multi-file IDE and sandboxed code execution platform that I architected with **React 19 and Monaco Editor** on the frontend, and **Java 21 + Spring Boot 3 + MySQL 8.4 LTS** on the backend.
+> Users authenticate using BCrypt-hashed passwords and stateless JWT tokens to create, save, rename, and organize multi-file projects persisted via Spring Data JPA and Flyway migrations. When a user runs code — across 10 languages like Java, Python, C++, Go, Rust, or TypeScript — the Spring Boot API does not run it directly and does not even mount the Docker socket. Instead, it queues requests in a bounded `ThreadPoolExecutor` and forwards them over an internal Docker network to a dedicated execution worker service using a constant-time `X-Worker-Token`. That worker runs each submission in an ephemeral non-root Docker container with no network access, a read-only filesystem, `128 MB` memory caps, and strict PID/CPU/timeout limits. We also include a sandboxed client-side React live preview and a server-side Gemini AI integration keeping the API key strictly on the backend."
 
 ### 2-Minute Detailed Technical Introduction (Technical Deep-Dive Opening)
 > "**CodeAnywhere** is a full-stack online coding platform modeled on separation of untrusted execution from application state.
-> On the frontend, built with **React 19 and Vite**, the IDE integrates **Monaco Editor**, maintains per-tab unsaved drafts alongside dirty-state indicators (`*`) and `beforeunload` protection, and infers languages by file extension. Web snippets (`React / HTML`) never touch our execution serversâ€”they transpile client-side inside an opaque-origin `<iframe sandbox="allow-scripts">` so user scripts cannot read the parent's `localStorage` JWT tokens.
-> On the backend, I used **Java 21 and Spring Boot 3.3.4** with a layered MVC architecture backed by **PostgreSQL 16** and **Flyway** SQL migrations (`users`, `projects`, `project_files` with cascading foreign keys). Authentication uses **Spring Security** in stateless mode with **BCrypt** cost 12 and **HS256 JWTs**, and `ProjectService` validates ownership (`project.owner.id == principal.id`) on every project and file mutation.
+> On the frontend, built with **React 19 and Vite**, the IDE integrates **Monaco Editor**, maintains per-tab unsaved drafts alongside dirty-state indicators (`*`) and `beforeunload` protection, and infers languages by file extension. Web snippets (`React / HTML`) never touch our execution servers — they transpile client-side inside an opaque-origin `<iframe sandbox="allow-scripts">` so user scripts cannot read the parent's `localStorage` JWT tokens.
+> On the backend, I used **Java 21 and Spring Boot 3.3.4** with a layered MVC architecture backed by **MySQL 8.4 LTS** and **Flyway** SQL migrations (`users`, `projects`, `project_files` with `BINARY(16)` UUID keys, `LONGTEXT` content, and cascading foreign keys). Authentication uses **Spring Security** in stateless mode with **BCrypt** cost 12 and **HS256 JWTs**, and `ProjectService` validates ownership (`project.owner.id == principal.id`) on every project and file mutation.
 > For code executionâ€”which is the highest-risk partâ€”we enforce bounded sliding-window rate limiting (`RateLimitFilter` with trusted proxy parsing) and a bounded `ThreadPoolExecutor` (`5` workers, `20` queue capacity) so concurrency spikes return clean HTTP `429` or `504` responses rather than exhausting threads. In production Compose, the API container runs non-root with `read_only: true`, `cap_drop: [ALL]`, and **no** Docker socket. It sends jobs over an internal `execution-net` to an isolated worker profile that holds no DB, JWT, or Gemini secrets. That worker builds argument-array `ProcessBuilder` commands (`DockerCommandBuilder`â€”zero shell concatenation) to launch containers with `--network=none`, `--read-only`, `--tmpfs=/tmp`, `--user=65534:65534`, `128 MB` RAM, and a `10s` hard timeout with `docker kill` cleanup. If Docker is genuinely unavailable, it falls back cleanly to Piston, while keeping compilation and runtime errors distinct. Finally, our Gemini AI endpoints (`/api/ai/*`) call Google's `gemini-3.5-flash-lite` model purely server-side with `RestClient` and size/timeout guards."
 
 ---
@@ -77,7 +77,7 @@ flowchart TB
     end
 
     subgraph Data["Data Tier (db-net internal)"]
-        PG[("PostgreSQL 16 + Flyway V1__init_schema.sql")]
+        MYSQL[("MySQL 8.4 LTS + Flyway mysql/V1__init_schema.sql")]
     end
 
     subgraph Exec["Execution Tier (execution-net internal)"]
@@ -92,7 +92,7 @@ flowchart TB
 
     UI -->|"HTTPS :443 / HTTP :80"| Caddy -->|"HTTP :80"| Nginx -->|"/api/*"| Filter --> Controllers --> Services
     UI -.->|"buildReactPreviewHtml()"| Preview
-    Services -->|"Spring Data JPA + HikariCP"| PG
+    Services -->|"Spring Data JPA + HikariCP"| MYSQL
     Services -->|"HTTP + X-Worker-Token"| Worker -->|"ProcessBuilder Docker CLI"| Containers
     Services -.->|"Only if Docker unavailable"| Piston
     Services -.->|"RestClient + x-goog-api-key"| Gemini
@@ -105,7 +105,7 @@ flowchart TB
 | **React + Monaco IDE** | Multi-file editor, syntax highlighting, theme toggle, tab drafts, `stdin` panel, AI sidebar, auth modal, Explorer project/file tree. | [src/App.jsx](../src/App.jsx), [src/ideHelpers.js](../src/ideHelpers.js), [src/index.css](../src/index.css) |
 | **Vite / Nginx / Caddy** | Dev proxy (`vite.config.js`), static serving + `/api/*` reverse proxy (`nginx.conf`), optional HTTPS auto-TLS + HSTS (`Caddyfile`). | [vite.config.js](../vite.config.js), [nginx.conf](../nginx.conf), [Caddyfile](../Caddyfile) |
 | **Security & Rate Limiting** | Sliding-window per-IP throttling (`RateLimitFilter`), stateless JWT parsing (`JwtAuthenticationFilter`), route/method gating + CSP (`SecurityConfig`). | [RateLimitFilter.java](../backend/src/main/java/com/codeanywhere/config/RateLimitFilter.java), [SecurityConfig.java](../backend/src/main/java/com/codeanywhere/config/SecurityConfig.java), [JwtService.java](../backend/src/main/java/com/codeanywhere/security/JwtService.java) |
-| **Auth & Project Persistence** | User registration/login (BCrypt-12), owner-scoped project & multi-file CRUD, path traversal sanitization, PostgreSQL persistence via Flyway. | [AuthService.java](../backend/src/main/java/com/codeanywhere/service/AuthService.java), [ProjectService.java](../backend/src/main/java/com/codeanywhere/service/ProjectService.java), [V1__init_schema.sql](../backend/src/main/resources/db/migration/V1__init_schema.sql) |
+| **Auth & Project Persistence** | User registration/login (BCrypt-12), owner-scoped project & multi-file CRUD, path traversal sanitization, MySQL 8.4 persistence via Flyway (`mysql/`). | [AuthService.java](../backend/src/main/java/com/codeanywhere/service/AuthService.java), [ProjectService.java](../backend/src/main/java/com/codeanywhere/service/ProjectService.java), [V1__init_schema.sql](../backend/src/main/resources/db/migration/mysql/V1__init_schema.sql) |
 | **Execution Queue & Worker Boundary** | Validates requests, queues in bounded pool (`5` workers / `20` queue), dispatches RPC over `execution-net` with constant-time `X-Worker-Token`. | [ExecutionService.java](../backend/src/main/java/com/codeanywhere/service/ExecutionService.java), [RemoteExecutionWorkerClient.java](../backend/src/main/java/com/codeanywhere/service/RemoteExecutionWorkerClient.java), [WorkerController.java](../backend/src/main/java/com/codeanywhere/controller/WorkerController.java) |
 | **Docker Sandbox Engine** | Prepares unique `codeanywhere-<uuid>` temp workspace, pulls missing images once safely, builds non-shell CLI args, streams capped stdout/stderr, kills timed-out containers, cleans files in `finally`. | [DockerExecutionService.java](../backend/src/main/java/com/codeanywhere/service/DockerExecutionService.java), [DockerCommandBuilder.java](../backend/src/main/java/com/codeanywhere/util/DockerCommandBuilder.java), [LanguageService.java](../backend/src/main/java/com/codeanywhere/service/LanguageService.java) |
 | **Piston Fallback** | RestClient fallback invoked **only** when `DockerUnavailableException` occurs (supporting `PISTON_API_URL` and optional `PISTON_API_KEY`). | [PistonExecutionService.java](../backend/src/main/java/com/codeanywhere/service/PistonExecutionService.java) |
@@ -118,7 +118,7 @@ flowchart TB
 ### Workflow 1: User Registration & Login
 1. User submits **Sign Up** (`username`, `email`, `password`) or **Sign In** (`identifier`, `password`) in `AuthModal` (`src/App.jsx`), calling `POST /api/auth/register` or `POST /api/auth/login`.
 2. Bean validation (`@Valid` on `RegisterRequest` / `LoginRequest` in `AuthController`) validates constraints before reaching `AuthService`.
-3. **Register (`AuthService.register`):** Trims `username`, trims & lowercases `email`, checks `existsByEmailIgnoreCase` and `existsByUsernameIgnoreCase` (throwing `ConflictException` -> HTTP `409`), hashes password with `BCryptPasswordEncoder(12)`, saves `User` to PostgreSQL, generates an HS256 JWT (`JwtService`), and returns `HTTP 201` with `AuthResponse`.
+3. **Register (`AuthService.register`):** Trims `username`, trims & lowercases `email`, checks `existsByEmailIgnoreCase` and `existsByUsernameIgnoreCase` (throwing `ConflictException` -> HTTP `409`), hashes password with `BCryptPasswordEncoder(12)`, saves `User` to MySQL, generates an HS256 JWT (`JwtService`), and returns `HTTP 201` with `AuthResponse`.
 4. **Login (`AuthService.login`):** Looks up user via `findByEmailIgnoreCase(identifier).or(() -> findByUsernameIgnoreCase(identifier))`, checks `passwordEncoder.matches(...)`, and throws the exact same `UnauthorizedException("Invalid credentials.")` (`401`) on both missing user and wrong password to prevent account enumeration.
 5. Frontend stores the token in `localStorage` (`codeanywhere_token`) and fetches `/api/projects`.
 
@@ -127,12 +127,12 @@ flowchart TB
 2. When signed in, frontend attaches `Authorization: Bearer <token>` on API calls.
 3. On incoming requests, `RateLimitFilter` runs, then `JwtAuthenticationFilter` (`OncePerRequestFilter`) reads the `Authorization` header.
 4. `JwtService.parseAndValidate(token)` verifies the HMAC-SHA256 signature, issuer (`codeanywhere`), and expiration timestamp (`exp`).
-5. `CustomUserDetailsService.loadUserById(userId)` fetches the user from PostgreSQL and stores `UserPrincipal` inside `SecurityContextHolder` (session policy is `STATELESS`). Invalid/expired tokens clear the context; protected routes then return HTTP `401` JSON via `SecurityConfig`'s `authenticationEntryPoint`.
+5. `CustomUserDetailsService.loadUserById(userId)` fetches the user from MySQL and stores `UserPrincipal` inside `SecurityContextHolder` (session policy is `STATELESS`). Invalid/expired tokens clear the context; protected routes then return HTTP `401` JSON via `SecurityConfig`'s `authenticationEntryPoint`.
 
 ### Workflow 3: Project Creation
 1. In Explorer, typing a project name in `New project...` and clicking `+` calls `handleCreateProject` (`src/App.jsx`).
 2. `POST /api/projects` hits `ProjectController.createProject`, extracting `principal.getId()` via `@AuthenticationPrincipal UserPrincipal`.
-3. `ProjectService.createProject` loads the owner `User`, saves the new `Project` in PostgreSQL (`HTTP 201`), and `App.jsx` automatically issues `POST /api/projects/{id}/files` to seed an initial file (e.g., `main.js` or `Main.java`) matching the active language template.
+3. `ProjectService.createProject` loads the owner `User`, saves the new `Project` in MySQL (`HTTP 201`), and `App.jsx` automatically issues `POST /api/projects/{id}/files` to seed an initial file (e.g., `main.js` or `Main.java`) matching the active language template.
 
 ### Workflow 4: Creating, Switching, and Saving Files
 1. **Create File:** `POST /api/projects/{id}/files` hits `ProjectService.addFile`, which calls `loadOwnedProject(ownerId, projectId)` (verifies `project.getOwner().getId().equals(ownerId)`, throwing HTTP `403` otherwise), runs `sanitizeFilePath` and `sanitizeFileName` (blocking `..`, backslashes, control chars, `.`), checks uniqueness (`existsByProjectIdAndFilePath` -> HTTP `409`), and inserts into `project_files`.
@@ -151,7 +151,7 @@ flowchart TB
 1. `WorkerController.executeOnWorker` verifies `X-Worker-Token` in constant time (`MessageDigest.isEqual`)â€”protected against timing side-channels and only enabled when `worker-enabled=true`.
 2. `DockerExecutionService.execute` checks `docker info` health (5s cached TTL), creates unique directory `<tempDir>/codeanywhere-<uuid>` (`0755` permissions) and writes `<filename>` (`0644` permissions so non-root UID `65534` inside the container can read `/code`).
 3. `ensureImage` synchronizes per-image first-use pulls via `imagePullLocks` (`ConcurrentHashMap`) so concurrent requests do not race `docker pull`.
-4. `DockerCommandBuilder.buildRunCommand` creates a fixed `List<String>` CLI invocation (never shell string interpolation) and `startProcess` calls `pb.environment().clear()` before copying only `SAFE_ENV_KEYS` (`PATH`, `DOCKER_*`, etc.â€”never `JWT_SECRET`, `POSTGRES_PASSWORD`, or `GEMINI_API_KEY`).
+4. `DockerCommandBuilder.buildRunCommand` creates a fixed `List<String>` CLI invocation (never shell string interpolation) and `startProcess` calls `pb.environment().clear()` before copying only `SAFE_ENV_KEYS` (`PATH`, `DOCKER_*`, etc. — never `JWT_SECRET`, `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, or `GEMINI_API_KEY`).
 5. `cleanupWorkspace` deletes the temp workspace recursively and issues `docker rm -f <containerName>` in a `finally` block regardless of success, error, timeout, or thread interruption.
 
 ### Workflow 7: How `stdin`, `stdout`, and `stderr` Are Handled
@@ -181,14 +181,14 @@ flowchart TB
 5. `GeminiService` maps upstream errors without leaking keys or stack traces: HTTP `429` -> `429 AI_RATE_LIMITED`; `401/403` -> `502 AI_AUTH_ERROR`; other `4xx/5xx` -> `502 AI_UPSTREAM_ERROR`; `RestClientException` with `SocketTimeoutException`/`HttpTimeoutException`/timeout message -> `504 AI_TIMEOUT`; unreachable upstream -> `502 AI_UNAVAILABLE`; and truncates oversized outputs cleanly at `65,536` bytes.
 
 ### Workflow 11: How Database Backup & Recovery Work
-1. **Backup (`scripts/backup-db.sh`):** Runs `docker exec codeanywhere-postgres-prod pg_dump -U codeanywhere -Fc codeanywhere > backups/codeanywhere_<timestamp>.dump` (PostgreSQL custom compressed archive format).
-2. **Restore (`scripts/restore-db.sh`):** Streams the archive into `docker exec -i codeanywhere-postgres-prod pg_restore -U codeanywhere -d codeanywhere --clean --if-exists --no-owner --no-privileges`, cleanly recreating tables, indexes, constraints, and row data into PostgreSQL.
+1. **Backup (`scripts/backup-db.sh`):** Streams `mysqldump --single-transaction --add-drop-table --routines --triggers --events --no-tablespaces --hex-blob --default-character-set=utf8mb4` (via `MYSQL_PWD`, zero CLI password leaks) out of `codeanywhere-mysql-prod` and compresses it to `backups/codeanywhere_<timestamp>.sql.gz`.
+2. **Restore (`scripts/restore-db.sh`):** Streams the compressed `.sql.gz` (or `.sql`) archive cleanly into the `mysql` CLI inside `codeanywhere-mysql-prod`, recreating tables, `BINARY(16)` primary/foreign keys cleanly via `0x...` hex blobs, indexes, constraints, and UTF-8 row data.
 
 ---
 
 ## 5. Database Schema & Migrations
 
-Managed strictly by Flyway (`spring.jpa.hibernate.ddl-auto: validate`, [V1__init_schema.sql](../backend/src/main/resources/db/migration/V1__init_schema.sql))â€”no Hibernate auto-DDL in production:
+Managed strictly by Flyway (`spring.jpa.hibernate.ddl-auto: validate`, active MySQL 8.4 DDL in [db/migration/mysql/V1__init_schema.sql](../backend/src/main/resources/db/migration/mysql/V1__init_schema.sql), with historical PostgreSQL [V1__init_schema.sql](../backend/src/main/resources/db/migration/V1__init_schema.sql) preserved untouched for migration traceability) — no Hibernate auto-DDL in production:
 
 ```mermaid
 erDiagram
@@ -196,29 +196,29 @@ erDiagram
     projects ||--o{ project_files : contains
 
     users {
-        uuid id PK
+        binary_16 id PK
         varchar_50 username UK
         varchar_120 email UK
         varchar_255 password_hash
-        timestamptz created_at
-        timestamptz updated_at
+        datetime_6 created_at
+        datetime_6 updated_at
     }
     projects {
-        uuid id PK
+        binary_16 id PK
         varchar_120 name
         varchar_1000 description
-        uuid owner_id FK "ON DELETE CASCADE, indexed"
-        timestamptz created_at
-        timestamptz updated_at
+        binary_16 owner_id FK "ON DELETE CASCADE, indexed"
+        datetime_6 created_at
+        datetime_6 updated_at
     }
     project_files {
-        uuid id PK
-        uuid project_id FK "ON DELETE CASCADE, indexed"
+        binary_16 id PK
+        binary_16 project_id FK "ON DELETE CASCADE, indexed"
         varchar_255 file_name
         varchar_500 file_path "UNIQUE (project_id, file_path)"
-        text content
-        timestamptz created_at
-        timestamptz updated_at
+        longtext content
+        datetime_6 created_at
+        datetime_6 updated_at
     }
 ```
 
@@ -227,7 +227,7 @@ erDiagram
 ## 6. Security Architecture & Honest Limitations
 
 - **Implemented Controls:**
-  - **API / Worker / DB Network Isolation:** In `docker-compose.prod.yml`, PostgreSQL sits on `db-net` (`internal: true`, zero published host ports), `execution-worker` sits on `execution-net` (`internal: true`, authenticates via constant-time `X-Worker-Token`, zero DB/JWT/Gemini env vars), and `backend` runs as non-root `appuser` with `read_only: true`, `cap_drop: [ALL]`, and **no** Docker socket mount (`Mounts=[]`).
+  - **API / Worker / DB Network Isolation:** In `docker-compose.prod.yml`, MySQL 8.4 sits on `db-net` (`internal: true`, zero published host ports) using a least-privilege application account (`MYSQL_USER=codeanywhere` vs separate root password), `execution-worker` sits on `execution-net` (`internal: true`, authenticates via constant-time `X-Worker-Token`, zero DB/JWT/Gemini env vars), and `backend` runs as non-root `appuser` with `read_only: true`, `cap_drop: [ALL]`, and **no** Docker socket mount (`Mounts=[]`).
   - **Container Execution Hardening:** `--network=none`, `--read-only`, `--tmpfs=/tmp:size=32m,nosuid,nodev,exec,uid=65534,gid=65534`, `-v <dir>:/code:ro`, `--user=65534:65534`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--memory=128m`, `--memory-swap=128m`, `--cpus=0.5`, `--pids-limit=64`, `--ulimit=nofile=512:512`, `--log-driver=none`.
   - **Web & Auth Hardening:** `BCryptPasswordEncoder(12)`, `HS256` JWT (`>= 32`-byte secret enforced on startup), owner verification on every project/file operation (`403`), `TRUSTED_PROXIES` right-to-left XFF parsing in `RateLimitFilter`, CORS strict origin allowlist, `REQUIRE_AUTH_FOR_EXECUTE=true` & `REQUIRE_AUTH_FOR_AI=true` in `prod`, `SWAGGER_ENABLED=false`, Nginx/Caddy HSTS headers, and opaque `sandbox="allow-scripts"` preview iframe.
 - **Residual Risks (Discuss Honestly!):**
@@ -243,7 +243,7 @@ erDiagram
 
 #### Q1. What is CodeAnywhere?
 - **Simple Answer:** CodeAnywhere is an online code editor where users can write code in multiple languages, organize saved multi-file projects, run programs securely in Docker containers, preview React snippets live, and get help from an AI assistant directly in the browser.
-- **Technical Explanation:** It is a decoupled full-stack web IDE built with React 19 + Monaco Editor on the client, a stateless Java 21 Spring Boot 3 REST API handling auth/persistence/queuing, PostgreSQL 16 + Flyway for storage, an isolated execution-worker tier launching ephemeral Docker sandboxes, and server-side Google Gemini integration.
+- **Technical Explanation:** It is a decoupled full-stack web IDE built with React 19 + Monaco Editor on the client, a stateless Java 21 Spring Boot 3 REST API handling auth/persistence/queuing, MySQL 8.4 LTS + Flyway for storage, an isolated execution-worker tier launching ephemeral Docker sandboxes, and server-side Google Gemini integration.
 - **CodeAnywhere Example:** A user signs in, creates a project containing `Main.java` and `calc.py`, runs Java with `stdin`, and clicks **Explain** in the AI panel without installing any local SDK.
 - **Source File / Implementation:** [src/App.jsx](../src/App.jsx), [CodeAnywhereApplication.java](../backend/src/main/java/com/codeanywhere/CodeAnywhereApplication.java)
 - **Follow-up Question:** How do you prevent untrusted user code from harming your Spring Boot server?
@@ -251,7 +251,7 @@ erDiagram
 #### Q2. Why did you build CodeAnywhere?
 - **Simple Answer:** Beginners and students often waste hours installing Java, GCC, Rust, or Python locally or debugging broken environment variables, and I wanted to learn real-world backend systems engineering beyond standard CRUD apps.
 - **Technical Explanation:** Building an online compiler forces you to solve non-trivial distributed-systems problems: process isolation, container lifecycle management, concurrency bounding, reverse proxies, multi-tenant authorization, and safe external API proxying.
-- **CodeAnywhere Example:** Implementing the migration to Spring Boot with `ThreadPoolExecutor`, PostgreSQL persistence, worker separation, and Docker CLI argument builders.
+- **CodeAnywhere Example:** Implementing the migration to Spring Boot with `ThreadPoolExecutor`, MySQL 8.4 persistence, worker separation, and Docker CLI argument builders.
 - **Source File / Implementation:** [ExecutionService.java](../backend/src/main/java/com/codeanywhere/service/ExecutionService.java), [DockerExecutionService.java](../backend/src/main/java/com/codeanywhere/service/DockerExecutionService.java)
 - **Follow-up Question:** What was the biggest mindset shift moving from a basic CRUD project to a code execution platform?
 
@@ -263,15 +263,15 @@ erDiagram
 - **Follow-up Question:** How does separating `React / HTML` from server languages solve a real architectural issue?
 
 #### Q4. What makes CodeAnywhere different from a basic online compiler?
-- **Simple Answer:** Most basic student compilers just call a third-party execution API directly or run shell commands insecurely on the server. CodeAnywhere runs its own Docker worker boundary, separates compilation errors from runtime errors, persists multi-file PostgreSQL workspaces per user, and protects Gemini keys server-side.
+- **Simple Answer:** Most basic student compilers just call a third-party execution API directly or run shell commands insecurely on the server. CodeAnywhere runs its own Docker worker boundary, separates compilation errors from runtime errors, persists multi-file MySQL workspaces per user, and protects Gemini keys server-side.
 - **Technical Explanation:** It enforces defense-in-depth (`worker-enabled` split, `read_only` API container, `--network=none` containers), sliding-window rate limits behind trusted proxies, bounded queuing (`5` concurrent / `20` queue), and client-side iframe sandboxing for web code.
 - **CodeAnywhere Example:** Checking `Compilation error:\n` in `ExecutionService.formatResponse` vs calling Piston only when `DockerUnavailableException` is thrown.
 - **Source File / Implementation:** [ExecutionService.java](../backend/src/main/java/com/codeanywhere/service/ExecutionService.java), [docker-compose.prod.yml](../docker-compose.prod.yml)
 - **Follow-up Question:** When would CodeAnywhere actually use Piston instead of Docker?
 
 #### Q5. What was your individual contribution across the stack?
-- **Simple Answer:** I worked end-to-end across React frontend state management, Spring Boot REST APIs, JWT security, PostgreSQL Flyway schema design, Docker execution isolation, testing, and Docker Compose deployment.
-- **Technical Explanation:** Specifically, I structured the layered backend (`config`, `controller`, `service`, `repository`, `security`, `exception`, `util`), implemented multi-file draft preservation and sandboxed preview helpers on React, added `65` JUnit/MockMvc/Testcontainers backend tests plus Node UI helper tests, and configured Nginx + Caddy TLS production Compose.
+- **Simple Answer:** I worked end-to-end across React frontend state management, Spring Boot REST APIs, JWT security, MySQL Flyway schema design, Docker execution isolation, testing, and Docker Compose deployment.
+- **Technical Explanation:** Specifically, I structured the layered backend (`config`, `controller`, `service`, `repository`, `security`, `exception`, `util`), implemented multi-file draft preservation and sandboxed preview helpers on React, added `66` JUnit/MockMvc/Testcontainers backend tests plus Node UI helper tests, and configured Nginx + Caddy TLS production Compose.
 - **CodeAnywhere Example:** Wiring `App.jsx` tab drafts + `Ctrl+S` directly to `ProjectController`'s `PUT /api/projects/{id}/files/{fileId}` and securing `/internal/execute` with `X-Worker-Token`.
 - **Source File / Implementation:** [ProjectController.java](../backend/src/main/java/com/codeanywhere/controller/ProjectController.java), [WorkerController.java](../backend/src/main/java/com/codeanywhere/controller/WorkerController.java)
 - **Follow-up Question:** Which part required the most careful design trade-offs?
@@ -298,11 +298,11 @@ erDiagram
 - **Follow-up Question:** Why hide `/actuator/health` details (`show-details: never`) in `application-prod.yml`?
 
 #### Q9. What automated testing strategy covers this project?
-- **Simple Answer:** We combine JUnit 5 backend unit and MockMvc tests, H2 and Testcontainers PostgreSQL database tests, frontend Vite/Node unit tests + ESLint, and live Docker/browser E2E checks.
-- **Technical Explanation:** `mvn test` runs `65` tests (Mockito service mocks, Spring Security `MockMvc` across `prod`/`worker`/`default` profiles, `MockRestServiceServer` for Gemini/Piston/Worker HTTP, Flyway H2 checks, plus live PostgreSQL 16 Testcontainers). Frontend checks cover ESLint, `node --test src/ideHelpers.test.js` (`4/4`), and `vite build`.
-- **CodeAnywhere Example:** `PostgresTestcontainersIntegrationTest` spins up real `postgres:16-alpine` to verify Flyway `V1__init_schema.sql` rather than relying solely on H2.
+- **Simple Answer:** We combine JUnit 5 backend unit and MockMvc tests, H2 and Testcontainers MySQL 8.4 database tests, frontend Vite/Node unit tests + ESLint, and live Docker/browser E2E checks.
+- **Technical Explanation:** `mvn test` runs `66` tests (Mockito service mocks, Spring Security `MockMvc` across `prod`/`worker`/`default` profiles, `MockRestServiceServer` for Gemini/Piston/Worker HTTP, Flyway H2 `MODE=MySQL` checks, plus live MySQL 8.4 Testcontainers). Frontend checks cover ESLint, `node --test src/ideHelpers.test.js` (`4/4`), and `vite build`.
+- **CodeAnywhere Example:** `MySqlTestcontainersIntegrationTest` spins up real `mysql:8.4` (`utf8mb4_0900_as_cs`) to verify Flyway `db/migration/mysql/V1__init_schema.sql`, `BINARY(16)` UUIDs, `LONGTEXT`, and case-sensitive paths rather than relying solely on H2.
 - **Source File / Implementation:** [GeminiServiceTest.java](../backend/src/test/java/com/codeanywhere/service/GeminiServiceTest.java), [ideHelpers.test.js](../src/ideHelpers.test.js)
-- **Follow-up Question:** Why is Testcontainers better than testing PostgreSQL features only on H2?
+- **Follow-up Question:** Why is Testcontainers better than testing MySQL features only on H2?
 
 #### Q10. Why keep backend API contracts compatible with relative frontend URLs (`API_BASE`)?
 - **Simple Answer:** Using relative paths like `/api/execute` means the same React build works locally with Vite proxy and in production behind Nginx/Caddy without hardcoding `localhost` URLs.
@@ -325,12 +325,12 @@ erDiagram
 #### Q12. Why does CodeAnywhere use Spring Profiles (`dev`, `prod`, `worker`)?
 - **Simple Answer:** Profiles let the same Spring Boot JAR behave differently depending on environmentâ€”relaxing execution auth locally in `dev`, enforcing strict JWT/HSTS/no-Swagger in `prod`, and disabling database/JWT components on the isolated `worker`.
 - **Technical Explanation:** `application-dev.yml`, `application-prod.yml`, and `application-worker.yml` swap properties at runtime, paired with `@Profile("!worker")` on DB/Auth/Project beans and `@ConditionalOnProperty(... worker-enabled=true)` on `WorkerController`.
-- **CodeAnywhere Example:** When `SPRING_PROFILES_ACTIVE=worker`, `application-worker.yml` excludes `DataSourceAutoConfiguration`, `HibernateJpaAutoConfiguration`, and `FlywayAutoConfiguration` so the worker container doesn't crash without Postgres credentials.
+- **CodeAnywhere Example:** When `SPRING_PROFILES_ACTIVE=worker`, `application-worker.yml` excludes `DataSourceAutoConfiguration`, `HibernateJpaAutoConfiguration`, and `FlywayAutoConfiguration` so the worker container doesn't crash without MySQL credentials.
 - **Source File / Implementation:** [application-prod.yml](../backend/src/main/resources/application-prod.yml), [application-dev.yml](../backend/src/main/resources/application-dev.yml)
 - **Follow-up Question:** How do you ensure `RateLimitFilter` doesn't throttle all backend RPC calls behind a single Docker bridge IP on the worker?
 
 #### Q13. Explain the Controller, Service, and Repository layers in your backend.
-- **Simple Answer:** Controllers handle HTTP routes and input parsing, Services hold business rules and orchestration, and Repositories talk to PostgreSQL tables.
+- **Simple Answer:** Controllers handle HTTP routes and input parsing, Services hold business rules and orchestration, and Repositories talk to MySQL tables.
 - **Technical Explanation:** Strict layering prevents SQL queries in controllers or HTTP concerns in repositories. DTO records decouple external JSON contracts from internal JPA `@Entity` classes (`User`, `Project`, `ProjectFile`).
 - **CodeAnywhere Example:** `ProjectController` extracts `UserPrincipal`, delegates to `ProjectService` (which enforces ownership and path validation), which reads/writes via `ProjectRepository` and `ProjectFileRepository`.
 - **Source File / Implementation:** [ProjectController.java](../backend/src/main/java/com/codeanywhere/controller/ProjectController.java), [ProjectService.java](../backend/src/main/java/com/codeanywhere/service/ProjectService.java)
@@ -372,7 +372,7 @@ erDiagram
 - **Follow-up Question:** Why keep `application-dev.yml` optional `.env` import separate from `application.yml`?
 
 #### Q19. Why use `@Transactional(readOnly = true)` vs `@Transactional` on services?
-- **Simple Answer:** Writing methods mutate data inside an atomic database transaction, while `readOnly = true` hints Hibernate/Postgres not to dirty-check entities for better read performance.
+- **Simple Answer:** Writing methods mutate data inside an atomic database transaction, while `readOnly = true` hints Hibernate/MySQL not to dirty-check entities for better read performance.
 - **Technical Explanation:** `AuthService.register` and `ProjectService` mutations run inside `@Transactional` so failures roll back atomically (no partial rows), whereas `listUserProjects`, `getProject`, and `login` use `readOnly = true` and `spring.jpa.open-in-view: false` prevents lazy queries leaking into controller JSON serialization.
 - **CodeAnywhere Example:** `ProjectService.getProject` calls `projectRepository.findWithFilesById` inside `readOnly = true` so files load eagerly in one controlled transaction.
 - **Source File / Implementation:** [ProjectService.java](../backend/src/main/java/com/codeanywhere/service/ProjectService.java)
@@ -409,14 +409,14 @@ erDiagram
 #### Q24. Why does `Spring Boot` use `ObjectProvider<JwtAuthenticationFilter>` in `SecurityConfig`?
 - **Simple Answer:** Because the `worker` profile disables JWT services cleanly (`@Profile("!worker")`), `SecurityConfig` uses `ObjectProvider` so startup doesn't crash when the JWT filter bean isn't loaded.
 - **Technical Explanation:** Injecting a direct `JwtAuthenticationFilter` dependency would fail bean wiring in worker mode. `ObjectProvider.getIfAvailable()` returns `null` cleanly when `!worker` is inactive, keeping `SecurityConfig` unified across profiles.
-- **CodeAnywhere Example:** `WorkerControllerTest` runs with `@ActiveProfiles("worker")` cleanly without needing PostgreSQL or `JwtService`.
+- **CodeAnywhere Example:** `WorkerControllerTest` runs with `@ActiveProfiles("worker")` cleanly without needing MySQL or `JwtService`.
 - **Source File / Implementation:** [SecurityConfig.java](../backend/src/main/java/com/codeanywhere/config/SecurityConfig.java)
 - **Follow-up Question:** Why keep `worker` security enabled (`X-Worker-Token`) even though `/internal/**` is `permitAll()` in `SecurityConfig`?
 
 #### Q25. Explain HikariCP database connection pooling configuration in `application.yml`.
-- **Simple Answer:** Creating a new PostgreSQL connection on every API request is slow and exhausts DB RAM, so HikariCP keeps a small reusable pool of open connections ready.
-- **Technical Explanation:** Configured with `maximum-pool-size: 15`, `minimum-idle: 2`, and `connection-timeout: 5000` (ms), preventing connection storms while failing fast (`5s`) instead of hanging Tomcat threads indefinitely if Postgres becomes unreachable.
-- **CodeAnywhere Example:** Running concurrent login and project CRUD requests reuses the `15` Hikari connections smoothly under PostgreSQL's connection cap.
+- **Simple Answer:** Creating a new MySQL connection on every API request is slow and exhausts DB RAM, so HikariCP keeps a small reusable pool of open connections ready.
+- **Technical Explanation:** Configured with `maximum-pool-size: 15`, `minimum-idle: 2`, and `connection-timeout: 5000` (ms), preventing connection storms while failing fast (`5s`) instead of hanging Tomcat threads indefinitely if MySQL becomes unreachable.
+- **CodeAnywhere Example:** Running concurrent login and project CRUD requests reuses the `15` Hikari connections smoothly under MySQL's connection cap (`max_connections`).
 - **Source File / Implementation:** [application.yml](../backend/src/main/resources/application.yml)
 - **Follow-up Question:** What happens if all 15 database connections are busy for more than 5 seconds?
 
@@ -517,34 +517,34 @@ erDiagram
 
 ---
 
-### D. Database, PostgreSQL & SQL (Q39â€“Q50)
+### D. Database, MySQL 8.4 & SQL (Q39–Q50)
 
 #### Q39. Explain the CodeAnywhere database schema and entity relationships.
-- **Simple Answer:** We have three main tables: `users` owns zero or more `projects` (`1:N`), and each `project` contains zero or more `project_files` (`1:N`), linked by UUID foreign keys.
-- **Technical Explanation:** Defined in `V1__init_schema.sql`: `users(id, username, email, password_hash, created_at, updated_at)`, `projects(id, name, description, owner_id, created_at, updated_at)`, and `project_files(id, project_id, file_name, file_path, content, created_at, updated_at)` with `ON DELETE CASCADE` foreign keys and indexed FK columns (`idx_projects_owner_id`, `idx_project_files_project_id`).
-- **CodeAnywhere Example:** Deleting a user or project cascades cleanly in PostgreSQL to remove orphaned projects/files automatically.
-- **Source File / Implementation:** [V1__init_schema.sql](../backend/src/main/resources/db/migration/V1__init_schema.sql)
-- **Follow-up Question:** What does constraint `uq_project_file_path` prevent?
+- **Simple Answer:** We have three main tables in MySQL 8.4: `users` owns zero or more `projects` (`1:N`), and each `project` contains zero or more `project_files` (`1:N`), linked by `BINARY(16)` UUID foreign keys.
+- **Technical Explanation:** Defined in `db/migration/mysql/V1__init_schema.sql`: `users(id, username, email, password_hash, created_at, updated_at)`, `projects(id, name, description, owner_id, created_at, updated_at)`, and `project_files(id, project_id, file_name, file_path, content, created_at, updated_at)` on `ENGINE=InnoDB` with `ON DELETE CASCADE` foreign keys and indexed FK columns (`idx_projects_owner_id`, `idx_project_files_project_id`).
+- **CodeAnywhere Example:** Deleting a user or project cascades cleanly in MySQL InnoDB to remove orphaned projects/files automatically.
+- **Source File / Implementation:** [V1__init_schema.sql](../backend/src/main/resources/db/migration/mysql/V1__init_schema.sql)
+- **Follow-up Question:** What does constraint `uq_project_file_path` prevent, and why is `utf8mb4_0900_as_cs` critical?
 
 #### Q40. What is Flyway and why did you use it instead of Hibernate `ddl-auto: update`?
 - **Simple Answer:** Flyway tracks versioned `.sql` migration scripts cleanly in a `flyway_schema_history` table so every database environment runs the exact same audited schema changes.
-- **Technical Explanation:** `ddl-auto: update` can make unpredictable or unsafe table alterations in production and cannot handle complex data migrations or clean rollbacks. CodeAnywhere sets `spring.jpa.hibernate.ddl-auto: validate` so Hibernate only verifies entities match Flyway's applied SQL schema.
-- **CodeAnywhere Example:** On a fresh Postgres container, Flyway automatically executes `V1__init_schema.sql` (`success=t`) before JPA bootstraps.
-- **Source File / Implementation:** [application.yml](../backend/src/main/resources/application.yml), [V1__init_schema.sql](../backend/src/main/resources/db/migration/V1__init_schema.sql)
+- **Technical Explanation:** `ddl-auto: update` can make unpredictable or unsafe table alterations in production and cannot handle complex data migrations or clean rollbacks. CodeAnywhere sets `spring.jpa.hibernate.ddl-auto: validate` and points `spring.flyway.locations` to `classpath:db/migration/mysql`, keeping legacy PostgreSQL `V1__init_schema.sql` untouched while letting Hibernate validate MySQL `BINARY(16)` (`@JdbcTypeCode(SqlTypes.BINARY)`) and `LONGTEXT` column definitions on startup.
+- **CodeAnywhere Example:** On a fresh MySQL 8.4 container, Flyway automatically executes `db/migration/mysql/V1__init_schema.sql` (`success=1`) before JPA bootstraps.
+- **Source File / Implementation:** [application.yml](../backend/src/main/resources/application.yml), [V1__init_schema.sql](../backend/src/main/resources/db/migration/mysql/V1__init_schema.sql)
 - **Follow-up Question:** What happens if someone manually edits `V1__init_schema.sql` after Flyway has already applied it to production?
 
-#### Q41. Why did you choose PostgreSQL over MongoDB or MySQL?
-- **Simple Answer:** Users, projects, and files have clear relational ownership (`user -> projects -> files`) where strict foreign-key integrity, unique constraints, and ACID transactions fit naturally.
-- **Technical Explanation:** PostgreSQL provides `UUID` native types, `TIMESTAMP WITH TIME ZONE`, strong uniqueness enforcement, `pg_dump`/`pg_restore` binary backup tools, and consistent ACID transactions for multi-user project/file persistence.
-- **CodeAnywhere Example:** Enforcing unique `(project_id, file_path)` at the DB level catches concurrent duplicate-file race conditions cleanly (`DataIntegrityViolationException` -> `409 CONFLICT`).
-- **Source File / Implementation:** [GlobalExceptionHandler.java](../backend/src/main/java/com/codeanywhere/exception/GlobalExceptionHandler.java)
-- **Follow-up Question:** Why keep application-level `existsByProjectIdAndFilePath` checks if the database already has a `UNIQUE` constraint?
+#### Q41. Why did you migrate from PostgreSQL to MySQL 8.4 LTS (and why relational DB over MongoDB)?
+- **Simple Answer:** Users, projects, and files have clear relational ownership (`user -> projects -> files`) where strict foreign-key integrity, unique constraints, and ACID transactions fit naturally, and migrating to **MySQL 8.4 LTS** aligns with InnoDB production operational tooling while keeping identical API semantics.
+- **Technical Explanation:** MySQL 8.4 LTS on `InnoDB` gives full ACID transactions, cascade foreign keys, compact 16-byte binary UUID primary/foreign keys (`BINARY(16)`), `DATETIME(6)` microsecond UTC storage, `LONGTEXT` for large files (`>64 KB`), and `utf8mb4_0900_as_cs` case-sensitive collation (keeping `src/Main.java` and `src/main.java` distinct while case-insensitive email/username queries use `UPPER()`). We also built an automated, verified data-migration utility (`scripts/migrate-postgres-to-mysql.py`).
+- **CodeAnywhere Example:** Enforcing unique `(project_id, file_path)` at the DB level catches concurrent duplicate-file race conditions cleanly (`DataIntegrityViolationException` -> `409 CONFLICT`), while `src/Main.java` and `src/main.java` coexist safely under `utf8mb4_0900_as_cs`.
+- **Source File / Implementation:** [GlobalExceptionHandler.java](../backend/src/main/java/com/codeanywhere/exception/GlobalExceptionHandler.java), [POSTGRES_TO_MYSQL_MIGRATION.md](./POSTGRES_TO_MYSQL_MIGRATION.md)
+- **Follow-up Question:** What happens if you leave MySQL's default `utf8mb4_0900_ai_ci` collation when users save `Main.java` and `main.java` in the same project?
 
-#### Q42. Why add `CREATE INDEX` on `projects(owner_id)` and `project_files(project_id)`?
-- **Simple Answer:** PostgreSQL doesn't automatically create indexes on foreign-key columns (unlike primary keys). Adding them makes loading a user's projects or a project's files much faster without full table scans.
+#### Q42. Why add explicit indexes (`idx_projects_owner_id`, `idx_project_files_project_id`) on foreign keys?
+- **Simple Answer:** Even when InnoDB creates an internal index for foreign keys, explicit named indexes make loading a user's projects or a project's files predictable, self-documenting, and portable across Flyway/H2/SQL environments without full table scans.
 - **Technical Explanation:** `findAllByOwnerIdOrderByUpdatedAtDesc` and `findWithFilesById` filter on `owner_id` and `project_id`; B-tree indexes (`idx_projects_owner_id`, `idx_project_files_project_id`) keep lookups logarithmic ($O(\log N)$) as projects grow.
 - **CodeAnywhere Example:** Opening a project executes an indexed lookup on `project_files.project_id`.
-- **Source File / Implementation:** [V1__init_schema.sql](../backend/src/main/resources/db/migration/V1__init_schema.sql)
+- **Source File / Implementation:** [V1__init_schema.sql](../backend/src/main/resources/db/migration/mysql/V1__init_schema.sql)
 - **Follow-up Question:** What is the cost of adding too many indexes on a write-heavy table?
 
 #### Q43. How do you prevent SQL Injection in CodeAnywhere?
@@ -561,47 +561,47 @@ erDiagram
 - **Source File / Implementation:** [ProjectService.java](../backend/src/main/java/com/codeanywhere/service/ProjectService.java)
 - **Follow-up Question:** Why doesn't `listUserProjects` load all file contents for every project on login?
 
-#### Q45. How is PostgreSQL isolated in `docker-compose.prod.yml`?
-- **Simple Answer:** In production Compose, Postgres publishes **zero** ports (`5432`) to the host/internet and sits on an internal-only Docker network accessible solely by the Spring Boot API container.
-- **Technical Explanation:** `db-net` is marked `internal: true`. Neither `frontend`, `tls-proxy`, `execution-worker`, nor sandboxed user code containers attach to `db-net`, blocking lateral network access to Postgres even if a user program tries scanning `127.0.0.1:5432` or container IPs.
-- **CodeAnywhere Example:** Verified live via Python socket probe inside a sandbox container: Postgres port `5432` was unreachable.
+#### Q45. How is MySQL 8.4 isolated in `docker-compose.prod.yml`?
+- **Simple Answer:** In production Compose, MySQL publishes **zero** ports (`3306`) to the host/internet, separates root (`MYSQL_ROOT_PASSWORD`) from the least-privilege application account (`MYSQL_USER=codeanywhere`), and sits on an internal-only Docker network accessible solely by the Spring Boot API container.
+- **Technical Explanation:** `db-net` is marked `internal: true`. Neither `frontend`, `tls-proxy`, `execution-worker`, nor sandboxed user code containers attach to `db-net`, blocking lateral network access to MySQL even if a user program tries scanning `127.0.0.1:3306` or container IPs. Meanwhile, `SHOW GRANTS FOR 'codeanywhere'@'%'` grants only `codeanywhere.*` schema privileges, keeping admin/root credentials separate.
+- **CodeAnywhere Example:** Verified live via MySQL user privilege audit and container network segmentation (`codeanywhere-mysql-prod` connected solely to `db-net` with no host ports).
 - **Source File / Implementation:** [docker-compose.prod.yml](../docker-compose.prod.yml)
-- **Follow-up Question:** Why was `127.0.0.1:5432:5432` bound only in dev `docker-compose.yml`?
+- **Follow-up Question:** Why was `127.0.0.1:3306:3306` bound only in dev `docker-compose.yml`?
 
 #### Q46. How does your database backup and restore mechanism work?
-- **Simple Answer:** `backup-db.sh` creates a compressed PostgreSQL dump file using `pg_dump -Fc`, and `restore-db.sh` restores it cleanly with `pg_restore` into the running Postgres container.
-- **Technical Explanation:** `pg_dump -Fc` produces a non-blocking, consistent custom binary snapshot without locking normal reads, and `pg_restore --clean --if-exists --no-owner --no-privileges` handles clean table replacement without permission mismatches. Data itself lives in named Docker volume `postgres_prod_data`.
-- **CodeAnywhere Example:** Verified live on a disposable Postgres 16 test container: backed up `AliceProj` (`8,634` bytes), deleted it via `DELETE /api/projects/{id}`, restored via `pg_restore`, and confirmed `GET /api/projects/{id}` returned `HTTP 200` with `AliceProj` and its file intact.
+- **Simple Answer:** `backup-db.sh` creates a compressed `mysqldump` gzip SQL archive (with `--hex-blob` for binary UUID safety), and `restore-db.sh` streams it cleanly back into the running MySQL container using the `MYSQL_PWD` environment variable so passwords never appear in `ps` output.
+- **Technical Explanation:** `mysqldump --single-transaction --add-drop-table --routines --triggers --events --no-tablespaces --hex-blob --default-character-set=utf8mb4` takes a consistent non-blocking InnoDB snapshot. Passing `--hex-blob` is essential because `BINARY(16)` UUID bytes `>= 0x80` would otherwise corrupt into UTF-8 replacement characters (`U+FFFD` -> `ERROR 1062`) during text-stream restores. Data lives in named Docker volume `mysql_prod_data`.
+- **CodeAnywhere Example:** Verified live on `codeanywhere-mysql-prod`: backed up `BackupVerifyProj` (`2,363` bytes compressed), deleted it (`DELETE /api/projects/{id}`), restored via `restore-db.sh`, and confirmed `GET /api/projects/{id}` returned `HTTP 200` with `BackupVerifyProj` and its `2` files intact (and surviving a `backend` restart).
 - **Source File / Implementation:** [backup-db.sh](../scripts/backup-db.sh), [restore-db.sh](../scripts/restore-db.sh), [DATABASE_RECOVERY_TEST.md](./DATABASE_RECOVERY_TEST.md)
-- **Follow-up Question:** What is the limitation of scheduled `pg_dump` backups vs WAL archiving / Point-in-Time Recovery (PITR)?
+- **Follow-up Question:** What happened during initial backup/restore testing before adding `--hex-blob` to `mysqldump`?
 
-#### Q47. Why use `TIMESTAMP WITH TIME ZONE` (`TIMESTAMPTZ`) in PostgreSQL?
-- **Simple Answer:** It stores exact UTC instants consistently regardless of server timezone settings, avoiding time bugs across developer laptops and cloud servers.
-- **Technical Explanation:** `Instant` / UTC fields map cleanly to `TIMESTAMPTZ`, avoiding daylight-saving or local OS clock shifts during multi-region deployments or container restarts.
-- **CodeAnywhere Example:** `created_at` and `updated_at` use `TIMESTAMP WITH TIME ZONE` across all three domain tables.
-- **Source File / Implementation:** [V1__init_schema.sql](../backend/src/main/resources/db/migration/V1__init_schema.sql)
-- **Follow-up Question:** What happens to Postgres data during `docker compose down` vs `docker compose down -v`?
+#### Q47. Why use `DATETIME(6)` + JDBC `serverTimezone=UTC` (`hibernate.jdbc.time_zone: UTC`) in MySQL?
+- **Simple Answer:** Storing timestamps in `UTC` with microsecond precision ensures created/updated times stay consistent across developer laptops, Docker containers, and cloud VMs without daylight-saving shifts.
+- **Technical Explanation:** MySQL's legacy `TIMESTAMP` type wraps at year 2038 (`2038-01-19`) and implicitly binds `DEFAULT CURRENT_TIMESTAMP` behavior; `DATETIME(6)` combined with `serverTimezone=UTC` in the JDBC URL and `hibernate.jdbc.time_zone: UTC` cleanly persists `java.time.Instant` at microsecond precision beyond 2038.
+- **CodeAnywhere Example:** `created_at` and `updated_at` use `DATETIME(6)` across `users`, `projects`, and `project_files`.
+- **Source File / Implementation:** [V1__init_schema.sql](../backend/src/main/resources/db/migration/mysql/V1__init_schema.sql), [application.yml](../backend/src/main/resources/application.yml)
+- **Follow-up Question:** What happens to MySQL data during `docker compose down` vs `docker compose down -v`?
 
 #### Q48. How do you handle transaction rollback on database failures?
 - **Simple Answer:** Methods annotated with `@Transactional` automatically roll back uncommitted writes if a runtime exception is thrown before completion.
-- **Technical Explanation:** Spring's transaction proxy opens a Postgres transaction and commits on normal return or rolls back on `RuntimeException`, ensuring failed operations never leave half-updated records.
-- **CodeAnywhere Example:** In `ProjectService.addFile`, throwing `ConflictException` or `DataIntegrityViolationException` prevents partial entity writes.
-- **Source File / Implementation:** [ProjectService.java](../backend/src/main/java/com/codeanywhere/service/ProjectService.java)
+- **Technical Explanation:** Spring's transaction proxy opens a MySQL InnoDB transaction and commits on normal return or rolls back on `RuntimeException`, ensuring failed operations never leave half-updated records.
+- **CodeAnywhere Example:** Verified inside `MySqlTestcontainersIntegrationTest` (`TestTransaction.flagForRollback()`) and in `ProjectService.addFile` (`ConflictException` / `DataIntegrityViolationException`).
+- **Source File / Implementation:** [ProjectService.java](../backend/src/main/java/com/codeanywhere/service/ProjectService.java), [MySqlTestcontainersIntegrationTest.java](../backend/src/test/java/com/codeanywhere/repository/MySqlTestcontainersIntegrationTest.java)
 - **Follow-up Question:** By default in Spring, does `@Transactional` roll back on checked exceptions (`Exception`)?
 
-#### Q49. How do you verify PostgreSQL compatibility if unit tests use H2?
-- **Simple Answer:** H2 in PostgreSQL mode isn't 100% identical to real PostgreSQL, so we also run a Testcontainers integration test against a real `postgres:16-alpine` Docker container.
-- **Technical Explanation:** `PostgresTestcontainersIntegrationTest` spins up an ephemeral PostgreSQL 16 instance, applies Flyway `V1__init_schema.sql`, and verifies real PostgreSQL constraints, UUIDs, and cascades via JPA, while unit/MockMvc tests remain fast on H2 (`MODE=PostgreSQL`).
-- **CodeAnywhere Example:** Running `mvn test` exercises both H2 suite tests and `PostgresTestcontainersIntegrationTest` (`65/65` passing).
-- **Source File / Implementation:** `backend/src/test/java/com/codeanywhere/repository/PostgresTestcontainersIntegrationTest.java`, [application.yml](../backend/src/test/resources/application.yml)
-- **Follow-up Question:** What SQL behavior could pass on H2 but fail on real PostgreSQL?
+#### Q49. How do you verify MySQL compatibility if unit tests use H2?
+- **Simple Answer:** H2 in MySQL mode isn't 100% identical to real MySQL 8.4, so we also run a Testcontainers integration test against an actual `mysql:8.4` Docker container.
+- **Technical Explanation:** `MySqlTestcontainersIntegrationTest` spins up an ephemeral `mysql:8.4` container (`--character-set-server=utf8mb4 --collation-server=utf8mb4_0900_as_cs`), applies Flyway `db/migration/mysql/V1__init_schema.sql`, and tests `BINARY(16)` UUIDs, `>120 KB` `LONGTEXT`, simultaneous `Main.java`/`main.java`, duplicate unique key rejection, rollback, and 4-thread concurrency, while fast unit/MockMvc tests use H2 (`MODE=MySQL`).
+- **CodeAnywhere Example:** Running `mvn test` exercises both H2 suite tests and `MySqlTestcontainersIntegrationTest` (`66/66` passing).
+- **Source File / Implementation:** [MySqlTestcontainersIntegrationTest.java](../backend/src/test/java/com/codeanywhere/repository/MySqlTestcontainersIntegrationTest.java), [application.yml](../backend/src/test/resources/application.yml)
+- **Follow-up Question:** What MySQL column bug did our `TEXT` vs `LONGTEXT` schema check catch that PostgreSQL didn't have?
 
-#### Q50. Why enforce `maxCodeBytes` / content length guards before inserting into `TEXT` columns?
-- **Simple Answer:** Even though PostgreSQL `TEXT` accepts gigabytes of text, validating size limits in the API stops someone from uploading huge files that exhaust memory and database disk.
-- **Technical Explanation:** Both `ExecutionValidator` (`100 KB` execution code limit) and `ProjectFileRequest` (`@Size` / `200 KB` stored file limit) bound memory allocations cleanly before hitting Jackson deserialization caps or DB writes.
-- **CodeAnywhere Example:** Uploading a `210,000`-byte file to `/api/projects/{id}/files` is rejected with `HTTP 400`.
-- **Source File / Implementation:** [FINAL_ACCEPTANCE_REPORT.md](./FINAL_ACCEPTANCE_REPORT.md), [ExecutionValidator.java](../backend/src/main/java/com/codeanywhere/util/ExecutionValidator.java)
-- **Follow-up Question:** Where is a file size limit checked firstâ€”controller validation or PostgreSQL?
+#### Q50. Why use `LONGTEXT` in MySQL and enforce `maxCodeBytes` / content guards in Java?
+- **Simple Answer:** Standard MySQL `TEXT` silently caps at only `64 KB` (`65,535` bytes) — smaller than CodeAnywhere's `200 KB` file upload limit! Using `LONGTEXT` lifts the column limit safely while API validation stops anyone from uploading giant payloads.
+- **Technical Explanation:** Both `ExecutionValidator` (`100 KB` execution code limit) and `ProjectFileRequest` (`@Size` / `200 KB` stored file limit) bound memory allocations cleanly in Java, while `ProjectFile.content` declares `columnDefinition = "LONGTEXT"` in `ProjectFile.java` and `V1__init_schema.sql` so valid `65 KB–200 KB` saved files succeed cleanly under `ddl-auto: validate`.
+- **CodeAnywhere Example:** Uploading a `210,000`-byte file to `/api/projects/{id}/files` is rejected with `HTTP 400`, while a `120 KB` file saves cleanly into `LONGTEXT`.
+- **Source File / Implementation:** [ProjectFile.java](../backend/src/main/java/com/codeanywhere/entity/ProjectFile.java), [ExecutionValidator.java](../backend/src/main/java/com/codeanywhere/util/ExecutionValidator.java)
+- **Follow-up Question:** Why did `@JdbcTypeCode(SqlTypes.BINARY)` become important when keeping Hibernate `ddl-auto: validate` strict on both H2 (`MODE=MySQL`) and MySQL 8.4?
 
 ---
 
@@ -616,7 +616,7 @@ erDiagram
 
 #### Q52. Explain how the execution worker separates the Docker socket from the main API.
 - **Simple Answer:** In production Compose, the public Spring Boot API container has **zero** access to Docker. It sends execution jobs over a private internal network (`execution-net`) with a shared secret token to a separate worker container that holds the Docker socket and zero DB/AI secrets.
-- **Technical Explanation:** If an attacker exploited an HTTP bug in the public `backend` tier, they wouldn't find `/var/run/docker.sock` (`Mounts=[]`, `appuser`, `read_only`, `cap_drop=[ALL]`). Conversely, the `execution-worker` holds no Postgres credentials, `JWT_SECRET`, or `GEMINI_API_KEY`, and `/internal/execute` is unreachable from the internet.
+- **Technical Explanation:** If an attacker exploited an HTTP bug in the public `backend` tier, they wouldn't find `/var/run/docker.sock` (`Mounts=[]`, `appuser`, `read_only`, `cap_drop=[ALL]`). Conversely, the `execution-worker` holds no MySQL credentials, `JWT_SECRET`, or `GEMINI_API_KEY`, and `/internal/execute` is unreachable from the internet.
 - **CodeAnywhere Example:** `RemoteExecutionWorkerClient` sends `X-Worker-Token` to `http://execution-worker:3002/internal/execute` validated by `WorkerController`.
 - **Source File / Implementation:** [docker-compose.prod.yml](../docker-compose.prod.yml), [WorkerController.java](../backend/src/main/java/com/codeanywhere/controller/WorkerController.java)
 - **Follow-up Question:** Why does mounting `/var/run/docker.sock` on the worker still pose a host risk?
@@ -885,8 +885,8 @@ erDiagram
 ### H. Deployment & DevOps (Q88â€“Q97)
 
 #### Q88. Explain Docker Compose and the difference between `docker-compose.yml` and `docker-compose.prod.yml`.
-- **Simple Answer:** Docker Compose defines multi-container services, networks, volumes, and health checks in YAML. Our dev Compose exposes `:5173`/`:3001`/`:5432` for local debugging, while prod Compose locks down Postgres and backend internally, serves built static Vite files via Nginx, adds an optional Caddy HTTPS proxy, and runs the backend read-only as non-root.
-- **Technical Explanation:** `docker-compose.prod.yml` splits `public-net`, `db-net` (`internal: true`), and `execution-net` (`internal: true`), uses multi-stage Docker builds (`Dockerfile.frontend` building Vite -> `nginx:1.27-alpine`, `backend/Dockerfile` building JAR -> `eclipse-temurin:21-jre-alpine`), removes Postgres/API/worker host ports, enables `prod` profile (`REQUIRE_AUTH_*=true`, `SWAGGER_ENABLED=false`), and adds `--profile https` with `caddy:2.8-alpine`.
+- **Simple Answer:** Docker Compose defines multi-container services, networks, volumes, and health checks in YAML. Our dev Compose exposes `:5173`/`:3001`/`:3306` for local debugging, while prod Compose locks down MySQL and backend internally, serves built static Vite files via Nginx, adds an optional Caddy HTTPS proxy, and runs the backend read-only as non-root.
+- **Technical Explanation:** `docker-compose.prod.yml` splits `public-net`, `db-net` (`internal: true`), and `execution-net` (`internal: true`), uses multi-stage Docker builds (`Dockerfile.frontend` building Vite -> `nginx:1.27-alpine`, `backend/Dockerfile` building JAR -> `eclipse-temurin:21-jre-alpine`), removes MySQL/API/worker host ports, enables `prod` profile (`REQUIRE_AUTH_*=true`, `SWAGGER_ENABLED=false`), and adds `--profile https` with `caddy:2.8-alpine`.
 - **CodeAnywhere Example:** `docker compose -f docker-compose.prod.yml --profile https up -d` starts the full 5-container encrypted stack cleanly.
 - **Source File / Implementation:** [docker-compose.yml](../docker-compose.yml), [docker-compose.prod.yml](../docker-compose.prod.yml)
 - **Follow-up Question:** What does `depends_on: condition: service_healthy` prevent at startup?
@@ -914,7 +914,7 @@ erDiagram
 
 #### Q92. How would you deploy CodeAnywhere onto a real Ubuntu 24.04 cloud VPS (e.g., AWS EC2 / DigitalOcean)?
 - **Simple Answer:** Provision an Ubuntu 24.04 VM (`2 vCPU / 4 GB RAM`), configure UFW firewall (open only SSH `22`, HTTP `80`, HTTPS `443`), point a domain DNS `A` record to the VM IP, generate cryptographic secrets in `.env`, pre-pull compiler images, and run `docker compose -f docker-compose.prod.yml --profile https up --build -d`.
-- **Technical Explanation:** Ensure `TRUSTED_PROXIES` matches Docker's bridge CIDR (`172.16.0.0/12,10.0.0.0/8`), set exact `CORS_ALLOWED_ORIGINS=https://editor.example.com`, keep ports `5432`/`3001`/`3002`/`8080` unexposed (`127.0.0.1` only), and schedule daily `backup-db.sh` cron snapshots copied off-host. Complete steps are documented in our deployment runbook.
+- **Technical Explanation:** Ensure `TRUSTED_PROXIES` matches Docker's bridge CIDR (`172.16.0.0/12,10.0.0.0/8`), set exact `CORS_ALLOWED_ORIGINS=https://editor.example.com`, keep ports `3306`/`3001`/`3002`/`8080` unexposed (`127.0.0.1` only), and schedule daily `backup-db.sh` cron snapshots copied off-host. Complete steps are documented in our deployment runbook.
 - **CodeAnywhere Example:** Full copy-paste Ubuntu 24.04 deployment, rollback, and firewall runbook exists ready to execute.
 - **Source File / Implementation:** [CLOUD_DEPLOYMENT_UBUNTU_24.04.md](./CLOUD_DEPLOYMENT_UBUNTU_24.04.md), [.env.prod.example](../.env.prod.example)
 - **Follow-up Question:** Why pre-pull all 9 compiler Docker images on the VPS before opening traffic?
@@ -928,7 +928,7 @@ erDiagram
 
 #### Q94. How do you perform a zero-data-loss rolling update or rollback?
 - **Simple Answer:** First take a fresh `backup-db.sh` snapshot, pull tested code (`git pull --ff-only`), run `docker compose ... up --build -d` (never `-v`!), and if something fails, check out the previous tag and redeploy (restoring the dump only if a breaking DB migration occurred).
-- **Technical Explanation:** Because `postgres_prod_data` and `caddy_data` live in external persistent named Docker volumes, recreating `backend` or `frontend` containers preserves all users, projects, files, and TLS certificates.
+- **Technical Explanation:** Because `mysql_prod_data` and `caddy_data` live in external persistent named Docker volumes, recreating `backend` or `frontend` containers preserves all users, projects, files, and TLS certificates.
 - **CodeAnywhere Example:** Verified during staging persistence tests where `backend` recreation retained existing project/file rows cleanly.
 - **Source File / Implementation:** [CLOUD_DEPLOYMENT_UBUNTU_24.04.md](./CLOUD_DEPLOYMENT_UBUNTU_24.04.md)
 - **Follow-up Question:** Why is `docker compose down -v` dangerous in production?
@@ -986,7 +986,7 @@ erDiagram
 - **Follow-up Question:** Why keep `ResourceAccessException` logging slightly different (`unreachable` vs `client error`) while still sharing `hasTimeoutCause`?
 
 #### Q101. Challenge 4: Compose Frontend Container Crashed With `sh: vite: not found`
-- **Original Problem:** Running `docker compose up` in dev started Postgres, Worker, and Backend, but `codeanywhere-frontend` exited with `sh: vite: not found`.
+- **Original Problem:** Running `docker compose up` in dev started MySQL, Worker, and Backend, but `codeanywhere-frontend` exited with `sh: vite: not found`.
 - **Why It Happened:** `docker-compose.yml` mounted an anonymous Docker volume at `/app/node_modules`, so checking `if [ ! -d node_modules ]; then npm install; fi` saw the empty mounted directory existed and skipped `npm install`!
 - **How It Was Diagnosed:** Inspected `docker logs codeanywhere-frontend` and spotted the empty volume directory vs `[ ! -d node_modules ]` check.
 - **Solution Implemented:** Changed the startup guard to `if [ ! -x node_modules/.bin/vite ]; then npm ci || npm install; fi` so an empty mounted volume automatically installs dependencies and launches Vite cleanly on `:5173`.
@@ -1024,8 +1024,8 @@ erDiagram
 #### Q105. Challenge 8: Inter-Container Communication Fails on Single `internal: true` Bridge
 - **Original Problem:** During error testing, launching an isolated test backend attached **only** to `db-net` (`internal: true`) prevented both host port mapping ingress and external Google API calls.
 - **Why It Happened:** Docker networks flagged `internal: true` deliberately drop external routing and host ingress (`db-net` & `execution-net`).
-- **How It Was Diagnosed:** Verified that only containers attached to `public-net` + `db-net` (matching `docker-compose.prod.yml`'s `backend` topology) can talk to both Postgres (`db-net`) and external APIs/Nginx (`public-net`), while `postgres` (`db-net` only) and `execution-worker` (`execution-net` only) stay completely boxed in!
-- **Solution Implemented:** Kept `docker-compose.prod.yml`'s multi-network segmentation strict (`frontend` -> `public-net`; `backend` -> `public-net, db-net, execution-net`; `postgres` -> `db-net`; `execution-worker` -> `execution-net`) and documented the topology in `FINAL_ARCHITECTURE_REVIEW.md`.
+- **How It Was Diagnosed:** Verified that only containers attached to `public-net` + `db-net` (matching `docker-compose.prod.yml`'s `backend` topology) can talk to both MySQL (`db-net`) and external APIs/Nginx (`public-net`), while `mysql` (`db-net` only) and `execution-worker` (`execution-net` only) stay completely boxed in!
+- **Solution Implemented:** Kept `docker-compose.prod.yml`'s multi-network segmentation strict (`frontend` -> `public-net`; `backend` -> `public-net, db-net, execution-net`; `mysql` -> `db-net`; `execution-worker` -> `execution-net`) and documented the topology in `FINAL_ARCHITECTURE_REVIEW.md`.
 - **What I Learned:** Network segmentation in Docker Compose isn't just decorativeâ€”`internal: true` physically enforces network boundaries, and verifying it directly confirms defense-in-depth actually works.
 - **Source File / Implementation:** [docker-compose.prod.yml](../docker-compose.prod.yml), [FINAL_ARCHITECTURE_REVIEW.md](./FINAL_ARCHITECTURE_REVIEW.md)
 - **Follow-up Question:** How can `execution-worker` pull a missing compiler image from Docker Hub if `execution-worker` is on `execution-net` (`internal: true`)? *(Hint: The host's Docker daemon pulls images on behalf of the CLI over `/var/run/docker.sock`, NOT inside `execution-worker` itselfâ€”another reason to isolate the worker onto its own Worker VM for multi-tenant public launches!)*
@@ -1035,7 +1035,7 @@ erDiagram
 ## 8. 10 Difficult & Scenario-Based Interview Questions
 
 ### 1. "Why should we use CodeAnywhere instead of VS Code?"
-- **Honest Framing:** *"CodeAnywhere isn't trying to replace a full local desktop IDE like VS Code for million-line enterprise monorepos. VS Code requires installing language toolchains locally (JDK 21, Rust `rustc`, Deno, GCC, Python) and keeping laptop hardware provisioned. CodeAnywhere solves zero-install instant accessibility in any browserâ€”for coding practice, quick snippets, multi-file coursework demos, and live React prototypingâ€”pairing pinned server sandboxes, persistent Postgres projects, and context-aware Gemini debugging."*
+- **Honest Framing:** *"CodeAnywhere isn't trying to replace a full local desktop IDE like VS Code for million-line enterprise monorepos. VS Code requires installing language toolchains locally (JDK 21, Rust `rustc`, Deno, GCC, Python) and keeping laptop hardware provisioned. CodeAnywhere solves zero-install instant accessibility in any browser — for coding practice, quick snippets, multi-file coursework demos, and live React prototyping — pairing pinned server sandboxes, persistent MySQL projects, and context-aware Gemini debugging."*
 
 ### 2. "What happens if 100 users click Run at the exact same second?"
 - **Real Behavior (`RateLimitFilter` + `ExecutionService`):**
@@ -1054,7 +1054,7 @@ erDiagram
   - **Browser XSS / JWT theft (React preview):** Blocked by `<iframe sandbox="allow-scripts">` (no `allow-same-origin`).
 
 ### 4. "Is your application completely secure?"
-- **Honest Answer:** *"No system is 100% immune, and I should be completely transparent about our boundary. CodeAnywhere implements strong defense-in-depth at the web, auth, API, database, and container-flag layers, and the public-facing backend has zero Docker socket access (`Mounts=[]`). **However**, on our single-host Compose deployment, `execution-worker` still mounts `/var/run/docker.sock`. Because sharing a single Linux kernel and Docker daemon socket on the same host as PostgreSQL creates residual container-escape risk, I classify the current single-host setup as **ready for local demonstration and restricted trusted-tester deployment**, not unrestricted anonymous public multi-tenant execution."*
+- **Honest Answer:** *"No system is 100% immune, and I should be completely transparent about our boundary. CodeAnywhere implements strong defense-in-depth at the web, auth, API, database, and container-flag layers, and the public-facing backend has zero Docker socket access (`Mounts=[]`). **However**, on our single-host Compose deployment, `execution-worker` still mounts `/var/run/docker.sock`. Because sharing a single Linux kernel and Docker daemon socket on the same host as MySQL creates residual container-escape risk, I classify the current single-host setup as **ready for local demonstration and restricted trusted-tester deployment**, not unrestricted anonymous public multi-tenant execution."*
 
 ### 5. "What are the limitations of your current Docker architecture?"
 1. **Single-host Docker socket on `execution-worker`:** Kernel/runc escapes inside a worker container could affect the host VM; public multi-tenant SaaS requires isolating workers onto separate VMs running **rootless Docker**, **gVisor (`runsc`)**, or **Firecracker microVMs** (hardware virtualization boundaries).
@@ -1069,7 +1069,7 @@ erDiagram
 ### 7. "How would you evolve this architecture to support millions of users?"
 1. **Stateless Execution Fleet:** Move `execution-worker` onto dedicated Autoscaling Worker VMs using **Firecracker microVMs** or **gVisor** (eliminating shared host socket + strong VM isolation), fronted by an internal message queue (RabbitMQ/SQS/Kafka) instead of synchronous HTTP RPC for burst absorption, plus warm container pools.
 2. **Distributed Rate Limiting & Auth:** Replace in-memory `ConcurrentHashMap` in `RateLimitFilter` with **Redis** (`INCR`/`ZSET` Lua scripts) across load-balanced Spring Boot replicas, and add short-lived access tokens + refresh token rotation (`HttpOnly; Secure; SameSite=Strict` cookies).
-3. **Database & Object Storage:** Move large workspace files to **S3 / MinIO** while keeping metadata indexed in PostgreSQL with read replicas + connection pooling (**PgBouncer**) and automated WAL Point-in-Time Recovery (PITR).
+3. **Database & Object Storage:** Move large workspace files to **S3 / MinIO** while keeping metadata indexed in MySQL 8.4 with read replicas + connection routing (**ProxySQL** / MySQL Router) and automated binary-log Point-in-Time Recovery (PITR).
 4. **CDN & Self-Hosted Web Assets:** Serve Vite static assets from a global CDN, self-hosting pinned `react`/`babel` UMD bundles with Subresource Integrity (`SRI`) hashes.
 
 ### 8. "What happens if Google Gemini becomes unavailable, rate-limited, or unconfigured?"
@@ -1083,7 +1083,7 @@ erDiagram
 1. Move `execution-worker` to a dedicated VPC VM using **gVisor (`runsc`)** or **Firecracker** so arbitrary anonymous public execution becomes safe.
 2. Add **WebSocket streaming I/O** (`xterm.js`) so long interactive programs stream line-by-line output and interactive prompts cleanly.
 3. Back `RateLimitFilter` with **Redis** and move JWTs into `HttpOnly; SameSite=Strict` cookies with refresh-token revocation.
-4. Add **multi-file compilation** per project (compiling multiple `.java` classes or `.cpp`/`.h` files from the Postgres workspace together instead of only the active file).
+4. Add **multi-file compilation** per project (compiling multiple `.java` classes or `.cpp`/`.h` files from the MySQL workspace together instead of only the active file).
 5. Provision a real Ubuntu 24.04 VPS + domain DNS to verify public Let's Encrypt issuance and automated off-host WAL/cron backups.
 
 ### 10. "What was the most difficult technical bug or problem you diagnosed and solved?"
@@ -1103,7 +1103,7 @@ erDiagram
 | **BCrypt (Cost 12)** | Adaptive password hashing (`BCryptPasswordEncoder(12)`) storing per-user salt and $2^{12}$ rounds to defeat GPU brute-force attacks. |
 | **Constant-Time Compare** | Comparing secret byte arrays via `MessageDigest.isEqual` (`WorkerController`) to prevent timing side-channel leaks on `X-Worker-Token`. |
 | **IDOR** | Accessing another user's resource by ID; defeated via `project.getOwner().getId().equals(ownerId)` in `ProjectService` (`403 Forbidden`). |
-| **Flyway Migration** | Immutable versioned SQL history (`V1__init_schema.sql` + `flyway_schema_history`) enforcing exact schema reproducibility with `ddl-auto: validate`. |
+| **Flyway Migration** | Immutable versioned SQL history (`db/migration/mysql/V1__init_schema.sql` + `flyway_schema_history`) enforcing exact schema reproducibility with `ddl-auto: validate`. |
 | **Bounded `ThreadPoolExecutor`** | Fixed-worker pool (`5`) + bounded `ArrayBlockingQueue(20)` + `AbortPolicy` rejecting bursts (`429`) instead of spawning unbounded threads. |
 | **Right-to-Left XFF Parsing** | Reading `X-Forwarded-For` from the last hop backward against `TRUSTED_PROXIES` (`RateLimitFilter`) so spoofed client headers cannot bypass limits. |
 | **Java 21 Virtual Threads** | `Thread.ofVirtual().start(...)` draining `stdout`/`stderr` concurrently inside `DockerExecutionService` without deadlocking OS pipes or pinning platform threads. |
@@ -1114,24 +1114,24 @@ erDiagram
 - **Execution Caps:** `10,000 ms` timeout | `5,000 ms` max queue wait | `5` max concurrent | `20` queue capacity | `102,400` bytes max code (`100 KB`) | `8,192` bytes max stdin (`8 KB`) | `65,536` bytes max stdout/stderr (`64 KB`) | `128m` RAM / swap | `0.5` CPU | `64` PIDs | `512` FDs | `32m` `/tmp` tmpfs | `65534:65534` UID/GID.
 - **Rate Limits:** `/api/execute`: `15/min` | `/api/ai/**`: `20/min` | General: `60/min` | Max buckets: `10,000` | Expiry: `300,000 ms` (`5 min`).
 - **AI Caps:** Model `gemini-3.5-flash-lite` | `30s` timeout | `maxPrompt=16 KB` | `maxError=16 KB` | `maxResponse=64 KB`.
-- **Database & Tests:** HikariCP `max=15, minIdle=2` | Automated suite: `65/65` backend Maven tests + `4/4` frontend Node tests + ESLint `0`.
+- **Database & Tests:** HikariCP `max=15, minIdle=2` | Automated suite: `66/66` backend Maven tests + `4/4` frontend Node tests + ESLint `0`.
 
 ---
 
 ## 10. Speaking Practice & Readiness Checklist
 
 ### A. Natural 2-Minute Spoken Explanation (Practice Reading Aloud)
-> "My project is **CodeAnywhere**, a full-stack online IDE and sandboxed code execution platform I built using **React 19, Monaco Editor, Java 21, Spring Boot 3, PostgreSQL 16, and Docker**.
+> "My project is **CodeAnywhere**, a full-stack online IDE and sandboxed code execution platform I built using **React 19, Monaco Editor, Java 21, Spring Boot 3, MySQL 8.4 LTS, and Docker**.
 > On the frontend, users can code immediately in 11 languages, switch files with unsaved-draft tracking and `Ctrl+S`/`Ctrl+Enter` shortcuts, preview React JSX live, and ask a built-in Gemini AI assistant to explain, debug, optimize, or generate tests.
-> For persistence and authentication, I used **PostgreSQL with Flyway migrations** (`users`, `projects`, `project_files`), **BCrypt cost-12** password hashing, and stateless **HS256 JWT tokens**. Every project and file API enforces strict owner checks so one user can never access another user's workspace.
+> For persistence and authentication, I used **MySQL 8.4 with Flyway migrations** (`users`, `projects`, `project_files`), **BCrypt cost-12** password hashing, and stateless **HS256 JWT tokens**. Every project and file API enforces strict owner checks so one user can never access another user's workspace.
 > The core engineering challenge was safely running untrusted code. Our Spring Boot API container never touches the Docker socketâ€”it validates byte sizes, enforces sliding-window rate limits, queues requests inside a bounded `5`-worker `ThreadPoolExecutor` (`20`-slot queue), and dispatches jobs over an internal Docker network to a dedicated execution worker authenticated via a constant-time `X-Worker-Token`. That worker runs each submission using `ProcessBuilder` argument lists inside ephemeral non-root `65534:65534` containers with `--network=none`, `--read-only`, `128 MB` memory limits, `64` PID limits, and a `10`-second timeout killer with `finally` cleanup. Web previews (`React / HTML`) stay isolated client-side inside an opaque `<iframe sandbox="allow-scripts">` so user scripts cannot access parent `localStorage` tokens, and our `GEMINI_API_KEY` stays strictly server-side behind `/api/ai/*`."
 
 ### B. 5-Minute Technical Walkthrough (Screen-Share / Whiteboard Structure)
-1. **`0:00 â€“ 0:45` â€” Opening & Stack Choice:** Open `LandingPage`, show supported runtimes & theme toggle, explain why React + Spring Boot 3 + PostgreSQL + Docker separation beats naive single-server `exec()`.
-2. **`0:45 â€“ 1:45` â€” Auth & Multi-File Persistence:** Sign up / sign in (`BCrypt` + `JWT`), create a project (`AlgoDemo`), add/edit multiple files, switch tabs (preserving `draftContents` + `*` dirty indicator), save (`Ctrl+S`), refresh browser (`F5`), and show restoration from PostgreSQL + `V1__init_schema.sql`.
+1. **`0:00 – 0:45` — Opening & Stack Choice:** Open `LandingPage`, show supported runtimes & theme toggle, explain why React + Spring Boot 3 + MySQL 8.4 + Docker separation beats naive single-server `exec()`.
+2. **`0:45 – 1:45` — Auth & Multi-File Persistence:** Sign up / sign in (`BCrypt` + `JWT`), create a project (`AlgoDemo`), add/edit multiple files, switch tabs (preserving `draftContents` + `*` dirty indicator), save (`Ctrl+S`), refresh browser (`F5`), and show restoration from MySQL 8.4 + `db/migration/mysql/V1__init_schema.sql`.
 3. **`1:45 â€“ 3:00` â€” Live Sandboxed Execution Deep Dive:** Run Java with `Stdin`, show `Success` + `ðŸ³ Docker` badge, run Python or compiled language (`Go`/`TypeScript`), then break syntax/divide-by-zero (`COMPILATION_ERROR` vs `RUNTIME_ERROR`) and explain `ThreadPoolExecutor (5/20)` -> `execution-net` (`X-Worker-Token`) -> `--network=none`, `--read-only`, `65534:65534`, `128m`, `10s` timeout + cleanup.
 4. **`3:00 â€“ 3:50` â€” Gemini AI & React Preview Security:** Click **Explain** / **Debug** cleanly (`gemini-3.5-flash-lite`), explain server-side `x-goog-api-key` + `503`/`504`/`429` mapping; switch to `React / HTML`, click **Run** + **Increment**, and explain opaque `sandbox="allow-scripts"` origin isolation + compile-time Babel `try/catch` fix.
-5. **`3:50 â€“ 5:00` â€” Production Architecture & Honest Limitations:** Explain `docker-compose.prod.yml` (`Caddy` HSTS -> `Nginx` -> `backend` without `docker.sock` -> `db-net` Postgres & `execution-net` worker), `pg_dump`/`pg_restore` verified backups, plus honest limitations (single-host worker socket -> next step is separate Worker VM with gVisor/Firecracker before public multi-tenant launch).
+5. **`3:50 – 5:00` — Production Architecture & Honest Limitations:** Explain `docker-compose.prod.yml` (`Caddy` HSTS -> `Nginx` -> `backend` without `docker.sock` -> `db-net` MySQL 8.4 & `execution-net` worker), `mysqldump --hex-blob` verified backups, plus honest limitations (single-host worker socket -> next step is separate Worker VM with gVisor/Firecracker before public multi-tenant launch).
 
 ### C. 20 Questions You Must Answer Without Looking at Notes
 1. Walk through every container security flag in `DockerCommandBuilder`.
@@ -1144,7 +1144,7 @@ erDiagram
 8. Why does `React / HTML` NOT run inside Docker, and how does the iframe stay isolated from parent JWTs?
 9. Why did `gemini-2.5-flash` fail initially, and how does `GeminiService` handle `400`/`429`/`503`/`504`?
 10. What real bug did live HTTP timeout testing reveal in `GeminiService.catch (RestClientException)`?
-11. How do `users`, `projects`, and `project_files` relate in PostgreSQL, and what does `uq_project_file_path` do?
+11. How do `users`, `projects`, and `project_files` relate in MySQL, and why does `uq_project_file_path` need `utf8mb4_0900_as_cs`?
 12. Why use Flyway + `ddl-auto: validate` instead of `ddl-auto: update`?
 13. Explain how User B trying to read or delete User A's file is blocked end-to-end.
 14. Why use `BCryptPasswordEncoder(12)` instead of SHA-256, and why `JwtService.init()` fail fast?
@@ -1153,11 +1153,11 @@ erDiagram
 17. How does `DockerExecutionService` kill an infinite loop reliably even if a thread is interrupted?
 18. How do you ensure unsaved file edits aren't silently wiped when switching tabs or closing the browser?
 19. What is the difference between Caddy and Nginx in `docker-compose.prod.yml`?
-20. How did you verify PostgreSQL backup and restore cleanly without risking live volumes?
+20. How did you verify MySQL `--hex-blob` backup and restore cleanly without risking live or legacy PostgreSQL volumes?
 
 ### D. Pre-Interview Technical Revision Checklist
 - [ ] **Core Java & Concurrency:** `ThreadPoolExecutor`, `ArrayBlockingQueue`, `AbortPolicy`, `Future.get(timeout)`, `Thread.interrupted()`, Java 21 virtual threads (`Thread.ofVirtual()`), Java `record`s, `CharsetDecoder` UTF-8 safe truncation.
 - [ ] **Spring Boot & Security:** `OncePerRequestFilter`, `SecurityFilterChain`, stateless JWT lifecycle, BCrypt work factor, `MessageDigest.isEqual`, `@RestControllerAdvice`, `@Transactional(readOnly = true)`, `open-in-view: false`, HikariCP, Spring Profiles (`dev`, `prod`, `worker`).
-- [ ] **PostgreSQL & Flyway:** Primary/foreign keys, `ON DELETE CASCADE`, B-tree indexes, composite unique constraint `(project_id, file_path)`, `TIMESTAMPTZ`, `pg_dump -Fc` / `pg_restore`, H2 vs Testcontainers tradeoffs.
+- [ ] **MySQL 8.4 & Flyway:** Primary/foreign keys (`BINARY(16)` UUID), `ON DELETE CASCADE`, B-tree indexes, composite unique constraint `(project_id, file_path)` with `utf8mb4_0900_as_cs`, `LONGTEXT`, `DATETIME(6)`, `mysqldump --hex-blob`, `H2 MODE=MySQL` vs `MySqlTestcontainersIntegrationTest`.
 - [ ] **Docker & Networking:** Namespaces vs cgroups, `--network=none`, `--read-only` + `--tmpfs`, `--memory-swap`, `--pids-limit`, `--cap-drop=ALL`, sibling host bind mounts (`DOCKER_HOST_TEMP_DIR`), Docker socket threat model, multi-stage builds, Nginx reverse proxy vs Caddy ACME HTTPS/HSTS.
 - [ ] **React & Browser Security:** Controlled Monaco state, `draftContents`/`dirtyFiles`, `localStorage` vs `sessionStorage`, `AbortSignal.timeout`, `<iframe sandbox="allow-scripts">` opaque origins vs XSS, CSP headers, CORS.

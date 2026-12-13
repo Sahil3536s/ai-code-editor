@@ -1,12 +1,12 @@
 # CodeAnywhere — AI-Powered Online Code Editor & Sandboxed Runner
 
-**CodeAnywhere** is a full-stack cloud IDE and sandboxed multi-language code execution platform built with **React 19 + Vite + Monaco Editor** and a **Java 21 + Spring Boot 3** backend, featuring an isolated Docker execution worker boundary, optional Piston fallback, server-side Google Gemini AI assistance, JWT/BCrypt authentication, and PostgreSQL 16 persistence managed by Flyway.
+**CodeAnywhere** is a full-stack cloud IDE and sandboxed multi-language code execution platform built with **React 19 + Vite + Monaco Editor** and a **Java 21 + Spring Boot 3** backend, featuring an isolated Docker execution worker boundary, optional Piston fallback, server-side Google Gemini AI assistance, JWT/BCrypt authentication, and **MySQL 8.4 LTS** persistence managed by Flyway.
 
 ---
 
 ## Project Overview
 
-CodeAnywhere separates untrusted code compilation/execution from the core web API and PostgreSQL database:
+CodeAnywhere separates untrusted code compilation/execution from the core web API and MySQL database:
 - Users write, organize, and save multi-file coding projects in a browser Monaco IDE (`React 19`).
 - The Spring Boot API tier enforces authentication, owner-scoped authorization, sliding-window rate limits, request-size validation, and bounded execution queuing—without mounting the Docker socket.
 - Code runs inside ephemeral `--network=none`, `--read-only`, unprivileged (`65534:65534`) language containers orchestrated by an internal-only `execution-worker` service (`X-Worker-Token`), while React/HTML UI snippets execute locally inside a browser `<iframe sandbox="allow-scripts">` preview.
@@ -20,7 +20,7 @@ CodeAnywhere separates untrusted code compilation/execution from the core web AP
 - **Isolated React / HTML Live Preview:** Client-side Babel + React 18 preview in a `sandbox="allow-scripts"` iframe (opaque origin, zero backend execution calls) with automatic syntax error display and state reset on re-run.
 - **JWT + BCrypt Authentication & Ownership Isolation:** Stateless HS256 JWTs (`jjwt 0.12.6`), BCrypt cost-12 password hashing, and strict owner checks across all project and file endpoints (`401` unauthenticated, `403` cross-user).
 - **Server-Side Gemini AI Assistant:** Dedicated endpoints (`/api/ai/chat`, `explain`, `debug`, `optimize`, `generate-tests`) keeping `GEMINI_API_KEY` strictly on the backend with prompt/response size caps and clean `HTTP 503` degradation when unconfigured.
-- **Production-Hardened Operations:** Flyway SQL migrations, HikariCP connection bounds, graceful shutdown, Nginx reverse proxy headers, optional Caddy automatic HTTPS + HSTS profile, and PostgreSQL `pg_dump`/`pg_restore` scripts.
+- **Production-Hardened Operations:** Flyway SQL migrations, HikariCP connection bounds, graceful shutdown, Nginx reverse proxy headers, optional Caddy automatic HTTPS + HSTS profile, and MySQL `mysqldump --hex-blob` backup/restore scripts.
 
 ---
 
@@ -28,11 +28,11 @@ CodeAnywhere separates untrusted code compilation/execution from the core web AP
 
 - **Frontend:** React 19, Vite 7, Monaco Editor (`@monaco-editor/react`), Lucide Icons, ESLint 9
 - **Backend API & Worker:** Java 21, Spring Boot 3.3.4, Spring Web, Spring Validation, Spring Security (`JWT` + `BCrypt`), Spring Data JPA, Spring Boot Actuator, Springdoc OpenAPI 3, Lombok, Maven
-- **Database:** PostgreSQL 16, Flyway Core + `flyway-database-postgresql`, HikariCP
+- **Database:** MySQL 8.4 LTS (`utf8mb4_0900_as_cs`), Flyway Core + `flyway-mysql`, HikariCP
 - **Execution Sandbox:** Docker CLI (`ProcessBuilder` with strict argument arrays, no shell interpolation), optional Piston REST fallback (`RestClient`)
 - **AI Integration:** Google Gemini API (`RestClient`)
-- **Infrastructure:** Docker Compose (dev & prod), Nginx `1.27-alpine`, Caddy `2.8-alpine` (`--profile https`)
-- **Testing:** JUnit 5, Mockito, Spring Boot Test (`MockMvc`), H2 (`PostgreSQL` compatibility mode), Testcontainers PostgreSQL, Node built-in test runner
+- **Infrastructure & CI:** Docker Compose (dev & prod), Nginx `1.27-alpine`, Caddy `2.8-alpine` (`--profile https`), GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml))
+- **Testing:** JUnit 5, Mockito, Spring Boot Test (`MockMvc`), H2 (`MySQL` compatibility mode), Testcontainers MySQL 8.4, Node built-in test runner (`10` helper & component tests)
 
 ---
 
@@ -46,7 +46,7 @@ flowchart LR
     User -.->|"React/HTML Preview"| Iframe["Browser iframe (sandbox=allow-scripts)"]
 
     Nginx -->|"/api/* proxy"| API["Spring Boot API (prod profile, appuser, read_only, NO docker.sock)"]
-    API -->|"JPA + Flyway (db-net internal)"| PG[("PostgreSQL 16 + postgres_prod_data")]
+    API -->|"JPA + Flyway (db-net internal)"| DB[("MySQL 8.4 LTS + mysql_prod_data")]
     API -->|"X-Worker-Token (execution-net internal)"| Worker["Execution Worker (worker profile, NO DB/JWT/Gemini secrets)"]
     API -.->|"HTTPS (only on DockerUnavailable)"| Piston["Self-Hosted Piston Fallback (Optional)"]
     API -.->|"HTTPS + x-goog-api-key"| Gemini["Google Gemini API (Optional)"]
@@ -93,10 +93,10 @@ flowchart LR
 - **Java 21** (JDK), **Maven 3.9+**
 - **Node.js 20+** and **npm**
 - **Docker Engine / Docker Desktop** (running daemon for container execution and Testcontainers)
-- **PostgreSQL 16** (or run PostgreSQL via Docker Compose)
+- **MySQL 8.4 LTS** (or run MySQL 8.4 via Docker Compose)
 
 ### Run Locally (Without Full Compose)
-1. Start PostgreSQL 16 (`docker compose up -d postgres` with `POSTGRES_PASSWORD`, `JWT_SECRET`, and `WORKER_AUTH_TOKEN` exported).
+1. Start MySQL 8.4 (`docker compose up -d mysql` with `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `JWT_SECRET`, and `WORKER_AUTH_TOKEN` exported).
 2. Start the execution worker profile:
    ```bash
    cd backend
@@ -129,7 +129,8 @@ Copy [backend/.env.example](backend/.env.example) for development or [.env.prod.
 
 | Variable | Default (`application.yml`) | Purpose |
 |---|---|---|
-| `POSTGRES_PASSWORD` | *(required in Compose)* | PostgreSQL password |
+| `MYSQL_PASSWORD` / `MYSQL_ROOT_PASSWORD` | *(required in Compose)* | Least-privilege app DB password & separate admin maintenance password |
+| `MYSQL_DATABASE` / `MYSQL_USER` | `codeanywhere` / `codeanywhere` | MySQL 8.4 schema & scoped application account |
 | `JWT_SECRET` | *(required, `>= 32` chars)* | HS256 JWT signing secret |
 | `WORKER_AUTH_TOKEN` | *(required for worker)* | Shared secret header `X-Worker-Token` |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Exact allowed browser origins |
@@ -157,14 +158,14 @@ docker compose up --build -d
 # Copy and populate production environment secrets first (never commit .env)
 cp .env.prod.example .env
 
-# Behind Caddy HTTPS termination (port 80 redirects to 443; port 5432/3001/3002 never published)
+# Behind Caddy HTTPS termination (port 80 redirects to 443; ports 3306/3001/3002 never published)
 docker compose -f docker-compose.prod.yml --profile https up --build -d
 ```
 
-### Database Backup & Restore (`postgres_prod_data`)
+### Database Backup & Restore (`mysql_prod_data`)
 ```bash
-./scripts/backup-db.sh
-./scripts/restore-db.sh ./backups/codeanywhere_YYYYMMDD_HHMMSS.dump
+MYSQL_ROOT_PASSWORD=<secret> ./scripts/backup-db.sh
+MYSQL_ROOT_PASSWORD=<secret> ./scripts/restore-db.sh ./backups/codeanywhere_YYYYMMDD_HHMMSS.sql.gz
 ```
 
 ---
@@ -205,7 +206,7 @@ docker compose -f docker-compose.prod.yml --profile https up --build -d
 ## Testing Instructions
 
 ```bash
-# Backend (JUnit 5 + Mockito + Spring Boot Test + Flyway + Testcontainers)
+# Backend (JUnit 5 + Mockito + Spring Boot Test + Flyway + MySQL 8.4 Testcontainers)
 cd backend && mvn test
 
 # Frontend lint, unit tests, and production bundle
@@ -226,8 +227,13 @@ docker run --rm -e SITE_ADDRESS=editor.example.com -v "$PWD/Caddyfile:/etc/caddy
 - **Architecture Review:** [docs/FINAL_ARCHITECTURE_REVIEW.md](docs/FINAL_ARCHITECTURE_REVIEW.md)
 - **Security & Limitations:** [docs/SECURITY_AND_LIMITATIONS.md](docs/SECURITY_AND_LIMITATIONS.md)
 - **Database Recovery Report:** [docs/DATABASE_RECOVERY_TEST.md](docs/DATABASE_RECOVERY_TEST.md)
+- **PostgreSQL -> MySQL Migration Guide:** [docs/POSTGRES_TO_MYSQL_MIGRATION.md](docs/POSTGRES_TO_MYSQL_MIGRATION.md)
 - **Demo Walkthrough Script:** [docs/PROJECT_DEMO_SCRIPT.md](docs/PROJECT_DEMO_SCRIPT.md)
 - **Final Acceptance Report:** [docs/FINAL_ACCEPTANCE_REPORT.md](docs/FINAL_ACCEPTANCE_REPORT.md)
+- **Final Repository Audit:** [docs/FINAL_REPOSITORY_AUDIT.md](docs/FINAL_REPOSITORY_AUDIT.md)
+- **Final Stabilization Report:** [docs/FINAL_STABILIZATION_REPORT.md](docs/FINAL_STABILIZATION_REPORT.md)
+- **Final Interview Readiness Report:** [docs/FINAL_INTERVIEW_READINESS_REPORT.md](docs/FINAL_INTERVIEW_READINESS_REPORT.md)
+- **Interview Preparation Guide:** [docs/PROJECT_INTERVIEW_PREPARATION.md](docs/PROJECT_INTERVIEW_PREPARATION.md)
 
 ---
 

@@ -34,3 +34,8 @@ backend/.env
 # Database backups
 backups/
 *.dump
+*.sql.gz
+
+# Python bytecode
+__pycache__/
+*.pyc

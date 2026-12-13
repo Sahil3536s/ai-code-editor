@@ -1,24 +1,28 @@
 # Production Stack
-# - PostgreSQL has NO published host ports (accessible only on internal db-net)
+# - MySQL 8.4 LTS has NO published host ports (accessible only on internal db-net)
+# - Application connects using least-privilege MYSQL_USER; MYSQL_ROOT_PASSWORD is restricted to maintenance/backups
 # - Internet-facing backend API has NO Docker socket mount and runs as non-root appuser
 # - Isolated execution-worker runs on an internal-only Docker network with zero DB/JWT/Gemini secrets
 # - Frontend serves prebuilt static assets via Nginx and reverse-proxies /api/* to backend
 
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: codeanywhere-postgres-prod
+  mysql:
+    image: mysql:8.4
+    container_name: codeanywhere-mysql-prod
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_as_cs
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-codeanywhere}
-      POSTGRES_USER: ${POSTGRES_USER:-codeanywhere}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-codeanywhere}
+      MYSQL_USER: ${MYSQL_USER:-codeanywhere}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
     volumes:
-      - postgres_prod_data:/var/lib/postgresql/data
+      - mysql_prod_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-codeanywhere} -d ${POSTGRES_DB:-codeanywhere}"]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysqladmin ping -h 127.0.0.1 -u \"$${MYSQL_USER:-codeanywhere}\" --silent"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 20s
     restart: always
     networks:
       - db-net
@@ -77,9 +81,9 @@ services:
     environment:
       - SPRING_PROFILES_ACTIVE=prod
       - PORT=3001
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/${POSTGRES_DB:-codeanywhere}
-      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-codeanywhere}
-      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-codeanywhere}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&useUnicode=true&characterEncoding=UTF-8
+      - SPRING_DATASOURCE_USERNAME=${MYSQL_USER:-codeanywhere}
+      - SPRING_DATASOURCE_PASSWORD=${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET (>=32 chars)}
       - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:?Set CORS_ALLOWED_ORIGINS}
       - REQUIRE_AUTH_FOR_EXECUTE=${REQUIRE_AUTH_FOR_EXECUTE:-true}
@@ -98,7 +102,7 @@ services:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}
     depends_on:
-      postgres:
+      mysql:
         condition: service_healthy
       execution-worker:
         condition: service_healthy
@@ -153,7 +157,7 @@ services:
       - public-net
 
 volumes:
-  postgres_prod_data:
+  mysql_prod_data:
   caddy_data:
   caddy_config:
 

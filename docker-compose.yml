@@ -3,22 +3,25 @@
 # use docker-compose.prod.yml.
 
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: codeanywhere-postgres
+  mysql:
+    image: mysql:8.4
+    container_name: codeanywhere-mysql
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_as_cs
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-codeanywhere}
-      POSTGRES_USER: ${POSTGRES_USER:-codeanywhere}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env or shell}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-codeanywhere}
+      MYSQL_USER: ${MYSQL_USER:-codeanywhere}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env or shell}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env or shell}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:3306:3306"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-codeanywhere} -d ${POSTGRES_DB:-codeanywhere}"]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysqladmin ping -h 127.0.0.1 -u \"$${MYSQL_USER:-codeanywhere}\" --silent"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 20s
     restart: unless-stopped
     networks:
       - backend-net
@@ -70,9 +73,9 @@ services:
     environment:
       - SPRING_PROFILES_ACTIVE=dev
       - PORT=3001
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/${POSTGRES_DB:-codeanywhere}
-      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-codeanywhere}
-      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env or shell}
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-codeanywhere}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&useUnicode=true&characterEncoding=UTF-8
+      - SPRING_DATASOURCE_USERNAME=${MYSQL_USER:-codeanywhere}
+      - SPRING_DATASOURCE_PASSWORD=${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env or shell}
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET (>=32 chars) in .env or shell}
       - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       - EXECUTION_WORKER_URL=http://execution-worker:3002
@@ -87,7 +90,7 @@ services:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}
     depends_on:
-      postgres:
+      mysql:
         condition: service_healthy
       execution-worker:
         condition: service_healthy
@@ -122,7 +125,7 @@ services:
       - backend-net
 
 volumes:
-  postgres_data:
+  mysql_data:
 
 networks:
   backend-net:

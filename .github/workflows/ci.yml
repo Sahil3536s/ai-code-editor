@@ -1,0 +1,77 @@
+name: CodeAnywhere CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Java 21 + MySQL 8.4 Testcontainers)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Docker daemon availability for Testcontainers
+        run: docker info --format '{{.ServerVersion}}'
+
+      - name: Set up Java 21 (Temurin) with Maven cache
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Run Maven tests (including Flyway and MySQL Testcontainers)
+        working-directory: backend
+        run: mvn clean test -B
+
+      - name: Upload Surefire test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: backend/target/surefire-reports/**
+          retention-days: 14
+
+  frontend:
+    name: Frontend (Lint, Tests, Production Build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20 with npm cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Install dependencies from lockfile
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run frontend tests
+        run: npm test
+
+      - name: Build production Vite bundle
+        run: npm run build
+
+      - name: Scan frontend bundle for accidental leaks
+        run: |
+          if grep -rnE "AIza[0-9A-Za-z_-]{20,}|localhost:300[12]|mysql://" dist/assets; then
+            echo "Forbidden secret or development URL found in frontend bundle!"
+            exit 1
+          fi

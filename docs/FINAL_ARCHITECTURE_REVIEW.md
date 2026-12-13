@@ -26,7 +26,7 @@ flowchart TB
     end
 
     subgraph Data["Data Tier (db-net internal)"]
-        PG[("PostgreSQL 16 + Flyway V1__init_schema.sql")]
+        DB[("MySQL 8.4 LTS + Flyway (db/migration/mysql)")]
     end
 
     subgraph Exec["Execution Tier (execution-net internal)"]
@@ -41,7 +41,7 @@ flowchart TB
 
     UI -->|"HTTPS :443"| Caddy -->|"HTTP :80"| Nginx -->|"/api/*"| Rate --> Auth --> API
     UI -.->|"Client JSX Babel.transform"| Preview
-    API -->|"Spring Data JPA / HikariCP"| PG
+    API -->|"Spring Data JPA / HikariCP"| DB
     API -->|"HTTP + X-Worker-Token"| Queue --> Worker -->|"Docker CLI ProcessBuilder"| Containers
     Queue -.->|"Only on DockerUnavailableException"| Piston
     API -.->|"RestClient (30s timeout)"| Gemini
@@ -63,8 +63,8 @@ flowchart TB
 4. `ProjectService` enforces `project.getOwner().getId().equals(ownerId)` on every read, update, delete, and child file mutation, returning HTTP `403 FORBIDDEN` (`ForbiddenOperationException`) on cross-user access.
 
 ### Database Interaction & Schema
-- Spring Data JPA (`spring.jpa.hibernate.ddl-auto: validate`, `open-in-view: false`) binds to three entities (`User`, `Project`, `ProjectFile`) managed via Flyway migration `V1__init_schema.sql`.
-- Cascading foreign keys: `projects.owner_id -> users(id) ON DELETE CASCADE`, `project_files.project_id -> projects(id) ON DELETE CASCADE`, plus unique constraint `uq_project_file_path (project_id, file_path)`.
+- Spring Data JPA (`spring.jpa.hibernate.ddl-auto: validate`, `open-in-view: false`, `hibernate.jdbc.time_zone: UTC`) binds to three entities (`User`, `Project`, `ProjectFile`) managed via MySQL Flyway migration `db/migration/mysql/V1__init_schema.sql` (while preserving the historical PostgreSQL migration at `db/migration/V1__init_schema.sql`).
+- Uses `BINARY(16)` UUID keys (`@JdbcTypeCode(SqlTypes.BINARY)`), `DATETIME(6)` UTC timestamps, `LONGTEXT` file contents (`<= 200 KB`), server collation `utf8mb4_0900_as_cs` (preserving case-sensitive `file_path`), cascading foreign keys (`projects.owner_id -> users(id) ON DELETE CASCADE`, `project_files.project_id -> projects(id) ON DELETE CASCADE`), and unique constraint `uq_project_file_path (project_id, file_path)`.
 - HikariCP pool bounds configured in `application.yml`: `maximum-pool-size: 15`, `minimum-idle: 2`, `connection-timeout: 5000`, paired with `server.shutdown: graceful` (`20s` drain timeout).
 
 ### Code Execution & Worker Authentication Flow
@@ -87,11 +87,11 @@ flowchart TB
 | Network (`docker-compose.prod.yml`) | Type | Connected Services | Purpose |
 |---|---|---|---|
 | `public-net` | Bridge | `tls-proxy`, `frontend`, `backend` | External HTTP/HTTPS ingress and frontend-to-API routing |
-| `db-net` | Internal (`internal: true`) | `backend`, `postgres` | Isolates PostgreSQL 16; no host port bindings |
+| `db-net` | Internal (`internal: true`) | `backend`, `mysql` | Isolates MySQL 8.4 LTS; no host port bindings |
 | `execution-net` | Internal (`internal: true`) | `backend`, `execution-worker` | Isolates worker RPC; no DB/internet egress to worker |
 
 **Persistence Volumes:**
-- `postgres_prod_data`: PostgreSQL database state (`/var/lib/postgresql/data`).
+- `mysql_prod_data`: MySQL 8.4 database state (`/var/lib/mysql`).
 - `caddy_data` / `caddy_config`: ACME TLS certificates and Caddy configuration state.
 
 ---

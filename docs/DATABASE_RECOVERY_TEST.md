@@ -1,55 +1,65 @@
-# CodeAnywhere — Database & Recovery Acceptance Test Report
+# CodeAnywhere — MySQL 8.4 LTS Database & Recovery Acceptance Test Report
 
-Executed on **2026-12-13** against a dedicated disposable PostgreSQL 16 container (`codeanywhere-pg-accept-test` on `127.0.0.1:5433`) so existing production staging volumes (`ai-code-editor_postgres_prod_data`) remained untouched. Also cross-verified with Testcontainers (`PostgresTestcontainersIntegrationTest`) against `postgres:16-alpine`.
+Executed on **2026-12-13** against **MySQL 8.4 LTS** (`codeanywhere-mysql-prod` in isolated Compose verification stack `mysql-accept-verify`, and automated **Testcontainers `mysql:8.4`** suite `MySqlTestcontainersIntegrationTest`) while keeping all prior PostgreSQL volumes (`ai-code-editor_postgres_data`, `ai-code-editor_postgres_prod_data`) untouched.
+
+*(For migrating historical PostgreSQL 16 data into MySQL 8.4 LTS, see [docs/POSTGRES_TO_MYSQL_MIGRATION.md](./POSTGRES_TO_MYSQL_MIGRATION.md).)*
 
 ---
 
-## 1. Fresh Migration, Constraints & Persistence Checks
+## 1. Fresh Migration, Schema Constraints & Least-Privilege Verification
 
-- **Schema Initialization (`Flyway` `V1__init_schema.sql`):**
+- **MySQL Server Version:** `8.4.13` (`utf8mb4` + `utf8mb4_0900_as_cs`)
+- **Flyway Schema Initialization (`db/migration/mysql/V1__init_schema.sql`):**
   ```sql
   SELECT installed_rank, version, description, success FROM flyway_schema_history;
   ```
-  - Result: `1 | 1 | init schema | t`
-  - Relations verified (`\dt`): `users`, `projects`, `project_files`, `flyway_schema_history`.
-- **Data Integrity & Relational Verification:**
-  - `users.password_hash`: verified `$2a$12$` BCrypt hash prefix stored via `psql`.
-  - Duplicate email registration rejected (`HTTP 409 CONFLICT`).
-  - Unique `(project_id, file_path)` enforced (`HTTP 409 CONFLICT` on duplicate `empty.txt`).
-  - Path traversal (`../bad.txt`) and oversized content (`210,000` bytes > `204,800` limit) rejected (`HTTP 400`).
-  - Foreign key cascades (`projects.owner_id -> users(id) ON DELETE CASCADE`, `project_files.project_id -> projects(id) ON DELETE CASCADE`) verified via `FlywayJpaRepositoryTest` and `PostgresTestcontainersIntegrationTest`.
+  - Result: `1 | 1 | init schema | 1`
+  - Tables verified (`SHOW TABLES`): `users`, `projects`, `project_files`, `flyway_schema_history`.
+- **Least-Privilege Account Verification (`SHOW GRANTS FOR 'codeanywhere'@'%'`):**
+  - `GRANT USAGE ON *.* TO 'codeanywhere'@'%'`
+  - `GRANT ALL PRIVILEGES ON 'codeanywhere'.* TO 'codeanywhere'@'%'`
+  - Application traffic uses `MYSQL_USER` (`codeanywhere`), while maintenance/dumps use separate `root` (`MYSQL_ROOT_PASSWORD`).
+- **MySQL 8.4 Compatibility & Constraint Checks (`MySqlTestcontainersIntegrationTest` + Live Prod API):**
+  - `BINARY(16)` UUID keys + `@JdbcTypeCode(SqlTypes.BINARY)` pass `hibernate.ddl-auto: validate` cleanly on both H2 (`MODE=MySQL`) and `mysql:8.4`.
+  - `LONGTEXT` `project_files.content` verified with `>120,000`-character payload (`MySqlTestcontainersIntegrationTest`) and `>70,000`-character payload (`codeanywhere-mysql-prod`).
+  - Case-sensitive paths verified (`src/Main.java` and `src/main.java` coexist; exact duplicate `src/Main.java` triggers `DataIntegrityViolationException` / `HTTP 409 CONFLICT`).
+  - Case-insensitive account lookups (`findByEmailIgnoreCase`) + BCrypt `$2a$12$` hash storage verified.
+  - Transaction rollback (`TestTransaction`) and 4-thread concurrent DB access verified cleanly (`MySqlTestcontainersIntegrationTest`).
 
 ---
 
-## 2. Disposable Backup & Recovery Drill
+## 2. Live MySQL `mysqldump --hex-blob` Backup & Recovery Drill
 
-### Commands Executed
-```powershell
-# 1. Backup running disposable DB with custom pg_dump format (matching scripts/backup-db.sh)
-cmd /c "docker exec codeanywhere-pg-accept-test pg_dump -U codeanywhere -Fc codeanywhere > backups/accept_test.dump"
+Note: Initial backup testing caught raw binary UUID corruption (`ERROR 1062` / `0xEFBFBD`) when dumping `BINARY(16)` primary keys without `--hex-blob`. Adding **`--hex-blob`** to [scripts/backup-db.sh](../scripts/backup-db.sh) produces ASCII hex literals (`0x...`) safe across pipes and platforms.
 
-# 2. Simulate accidental data deletion via authenticated API
+### Commands Executed (Matching `scripts/backup-db.sh` & `scripts/restore-db.sh`)
+```bash
+# 1. Create compressed hot backup (no InnoDB table locks, --hex-blob for BINARY(16) UUIDs)
+MYSQL_ROOT_PASSWORD=<secret> ./scripts/backup-db.sh
+
+# 2. Simulate accidental deletion via authenticated API
 DELETE /api/projects/<projectId>   # HTTP 204; GET /api/projects returned 0 projects
 
-# 3. Restore archive (matching scripts/restore-db.sh)
-cmd /c "docker exec -i codeanywhere-pg-accept-test pg_restore -U codeanywhere -d codeanywhere --clean --if-exists --no-owner --no-privileges < backups/accept_test.dump"
+# 3. Restore backup cleanly into running MySQL 8.4 instance
+MYSQL_ROOT_PASSWORD=<secret> ./scripts/restore-db.sh ./backups/codeanywhere_YYYYMMDD_HHMMSS.sql.gz
 
-# 4. Verify restored project and files via API
+# 4. Restart backend container & re-verify persistence
+docker compose -f docker-compose.prod.yml restart backend
 GET /api/projects/<projectId>
 ```
 
 ### Observed Output (Live Verification)
-```text
-DB_RECOVERY|dumpBytes=8634|afterDelCount=0|restoredStatus=200|restoredName=AliceProj|files=1
-```
+- Compressed `mysqldump --hex-blob` archive size: `2,363` bytes (`contains 0x=True` verified)
+- `After API DELETE: status=204 listCount=0`
+- `After Restore GET: HTTP=200 name=BackupVerifyProj files=2`
+- `After Backend Restart GET: HTTP=200 name=BackupVerifyProj files=2`
 
 ---
 
-## 3. Existing Staging Volume Preservation Check
-After stopping the disposable `codeanywhere-pg-accept-test` container (`docker rm -f codeanywhere-pg-accept-test`), `docker volume ls` confirmed `ai-code-editor_postgres_prod_data`, `ai-code-editor_caddy_data`, and `ai-code-editor_caddy_config` remained intact without modification.
+## 3. PostgreSQL Volume Preservation Check
+`docker volume ls` confirmed historical PostgreSQL volumes `ai-code-editor_postgres_data` and `ai-code-editor_postgres_prod_data` remained intact and unmodified throughout migration and verification.
 
 ---
 
 ## 4. Recovery Limitations
-- `pg_dump` / `pg_restore` provides logical point-in-time snapshots (transactions committed between scheduled dumps would require WAL archiving / PITR for zero-RPO recovery).
-- Automated cron scheduling (`scripts/backup-db.sh`) and off-host encrypted storage remain to be configured on the target Ubuntu 24.04 VPS.
+- `mysqldump --single-transaction` provides point-in-time consistent logical snapshots; near-zero-RPO recovery between scheduled backups requires enabling MySQL binary log archiving / PITR and copying dumps off-host.

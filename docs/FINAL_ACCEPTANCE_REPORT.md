@@ -12,7 +12,7 @@
 ---
 
 ### A. Executive Summary
-CodeAnywhere passes all local development, security boundary, multi-language Docker execution, live Google Gemini AI (`gemini-3.5-flash-lite`, verified `2026-12-13` on production Compose), database recovery, frontend responsive/accessibility, and local `docker-compose.prod.yml` checks (**65/65** backend Maven tests including Testcontainers PostgreSQL, **4/4** frontend unit tests, **0** ESLint errors, **10/10** Docker runtime languages + client-side React preview + live `/api/ai/*` endpoints). During acceptance testing, two real bugs were uncovered and fixed cleanly: (1) invalid JSX triggered an unhandled Babel compile-time `SyntaxError` before runtime `try/catch`, leaving the React preview iframe blank ([src/ideHelpers.js](../src/ideHelpers.js)), and (2) real upstream read timeouts on `RestClient` fell into `catch (RestClientException)` without checking `hasTimeoutCause` (returning `502` instead of `504`, fixed in `GeminiService.java`); additionally, the retired `gemini-2.5-flash` default was updated to `gemini-3.5-flash-lite`. Remaining blockers for unrestricted public launch are: provisioning a real Ubuntu 24.04 VPS + domain DNS for live Let's Encrypt HTTPS and isolating `execution-worker` onto a dedicated worker VM with gVisor/Firecracker/rootless isolation rather than a single-host Docker socket.
+CodeAnywhere passes all local development, security boundary, multi-language Docker execution, live Google Gemini AI (`gemini-3.5-flash-lite`, verified `2026-12-13` on production Compose), **MySQL 8.4 LTS** migration & backup recovery, frontend responsive/accessibility, and local `docker-compose.prod.yml` checks (**66/66** backend Maven tests including live **MySQL 8.4 Testcontainers**, **4/4** frontend unit tests, **0** ESLint errors, **10/10** Docker runtime languages + client-side React preview + live `/api/ai/*` endpoints). During acceptance testing, four real defects were uncovered and resolved: (1) invalid JSX compile errors blanking the React preview iframe ([src/ideHelpers.js](../src/ideHelpers.js)), (2) `GeminiService` timeout handling (`RestClientException` returning `502` instead of `504`), (3) Hibernate/Flyway `BINARY(16)` UUID + `LONGTEXT` + `utf8mb4_0900_as_cs` compatibility for MySQL 8.4 LTS & H2 `MODE=MySQL`, and (4) `mysqldump` needing `--hex-blob` in `scripts/backup-db.sh` for binary UUID PKs. Remaining blockers for unrestricted public launch are: provisioning a real Ubuntu 24.04 VPS + domain DNS for live Let's Encrypt HTTPS and isolating `execution-worker` onto a dedicated worker VM with gVisor/Firecracker/rootless isolation rather than a single-host Docker socket.
 
 ---
 
@@ -33,14 +33,15 @@ CodeAnywhere passes all local development, security boundary, multi-language Doc
 
 ### C. Security Review
 - **Implemented Controls:** Stateless HS256 JWT (`>= 32`-byte secret), BCrypt cost-12 password hashing, strict project/file owner enforcement (`403`), bounded `RateLimitFilter` with `TRUSTED_PROXIES` right-to-left XFF parsing and worker `/internal/**` bypass, non-root `appuser` + `read_only: true` + `cap_drop: [ALL]` backend without Docker socket mount, internal `db-net` and `execution-net`, `X-Worker-Token` constant-time auth, `--network=none --read-only --user=65534:65534` sibling containers, HSTS & Caddy TLS profile, disabled prod Swagger/Actuator details.
-- **Verified Sandbox Isolation:** `UID=65534`, `GID=65534`, zero application secrets in container env, `1.1.1.1:80` & `127.0.0.1:5432` unreachable, `/code` read-only (`OSError`), `/etc/shadow` denied (`PermissionError`), React preview blocked from parent `localStorage` (`SecurityError`).
+- **Verified Sandbox Isolation:** `UID=65534`, `GID=65534`, zero application secrets in container env, `1.1.1.1:80` & `127.0.0.1:3306`/`5432` unreachable, `/code` read-only (`OSError`), `/etc/shadow` denied (`PermissionError`), React preview blocked from parent `localStorage` (`SecurityError`), and MySQL `codeanywhere` app user verified least-privilege (`GRANT ALL PRIVILEGES ON codeanywhere.*`).
 - **Residual Risks:** Worker mounts `/var/run/docker.sock` on a single host; documented in [docs/SECURITY_AND_LIMITATIONS.md](./SECURITY_AND_LIMITATIONS.md).
 
 ---
 
-### D. Database Review
-- **Migrations & Schema:** Flyway `V1__init_schema.sql` executed cleanly on fresh PostgreSQL 16 (`version=1, description=init schema, success=t`), verified via `PostgresTestcontainersIntegrationTest` (`1/1`) and disposable container `codeanywhere-pg-accept-test`.
-- **Backup & Recovery ([docs/DATABASE_RECOVERY_TEST.md](./DATABASE_RECOVERY_TEST.md)):** Real `pg_dump -Fc` (`8,634` bytes) + API project deletion (`0` projects) + `pg_restore --clean --if-exists --no-owner --no-privileges` restored `AliceProj` (`HTTP 200`, `files=1`). Existing `ai-code-editor_postgres_prod_data` volume remained untouched.
+### D. Database Review (MySQL 8.4 LTS & Legacy PostgreSQL Data Migration)
+- **Migrations & Schema:** Flyway `db/migration/mysql/V1__init_schema.sql` executed cleanly on fresh **MySQL 8.4.13** (`installed_rank=1, version=1, description=init schema, success=1`, preserving historical `db/migration/V1__init_schema.sql` for PostgreSQL), verified via `MySqlTestcontainersIntegrationTest` (`2/2` covering Flyway, `120 KB` `LONGTEXT`, `BINARY(16)` UUIDs, case-sensitive paths `Main.java`/`main.java`, duplicate unique key rejection, rollback, and 4-thread concurrency) and live `codeanywhere-mysql-prod`.
+- **PostgreSQL -> MySQL Data Migration ([docs/POSTGRES_TO_MYSQL_MIGRATION.md](./POSTGRES_TO_MYSQL_MIGRATION.md)):** Executed `scripts/migrate-postgres-to-mysql.py` from `pg-mig-source` (after taking a `6,836`-byte `pg_dump -Fc` backup) into live `codeanywhere-mysql-prod` (`users=1, projects=1, project_files=2, orphan_projects=0, orphan_files=0`), verified migrated BCrypt login (`HTTP 200`), migrated UTF-8/emoji project retrieval (`HTTP 200`), and cross-user `403` isolation.
+- **Backup & Recovery ([docs/DATABASE_RECOVERY_TEST.md](./DATABASE_RECOVERY_TEST.md)):** Real `mysqldump --single-transaction --hex-blob` (`2,363`-byte `.sql.gz`) + API project deletion (`0` projects) + `mysql` restore + `backend` restart restored `BackupVerifyProj` (`HTTP 200`, `files=2`). Historical PostgreSQL volumes (`ai-code-editor_postgres_data`, `ai-code-editor_postgres_prod_data`) remained untouched.
 
 ---
 
@@ -55,7 +56,7 @@ CodeAnywhere passes all local development, security boundary, multi-language Doc
 ---
 
 ### F. Backend Review
-- **Maven Test Suite (`mvn test`):** **PASS** — **65 tests run, 0 failures, 0 errors, 0 skipped** (`47.502s`), covering unit, MockMvc security/prod-profile, rate limiting, worker client/controller, Flyway H2, and live Testcontainers PostgreSQL 16.
+- **Maven Test Suite (`mvn test`):** **PASS** — **66 tests run, 0 failures, 0 errors, 0 skipped**, covering unit, MockMvc security/prod-profile, rate limiting, worker client/controller, Flyway H2 (`MODE=MySQL`), and live Testcontainers **MySQL 8.4**.
 - **Startup & Shutdown:** Backend API (`dev`) started in `16.221s`; Worker started in `8.823s`; `server.shutdown: graceful` (`20s`) and HikariCP bounds (`max=15, minIdle=2, connTimeout=5000`) configured in `application.yml`.
 
 ---
@@ -78,8 +79,8 @@ CodeAnywhere passes all local development, security boundary, multi-language Doc
 
 | Target | Status | Notes |
 |---|---|---|
-| **Local Development** (`Vite` + `Spring Boot dev/worker` + `Postgres 16`) | **PASS** | Verified end to end across all languages, auth, projects/files, and UI checks |
-| **Local Production Compose** (`docker-compose.prod.yml --profile https`) | **PASS** | Verified 5 healthy containers (`caddy`, `nginx`, `backend`, `worker`, `postgres`), HTTP->HTTPS `308`, HSTS, backup/restore, worker outage recovery |
+| **Local Development** (`Vite` + `Spring Boot dev/worker` + `MySQL 8.4`) | **PASS** | Verified end to end across all languages, auth, projects/files, and UI checks |
+| **Local Production Compose** (`docker-compose.prod.yml`) | **PASS** | Verified MySQL 8.4 LTS stack (`nginx`, `backend`, `worker`, `mysql`), Caddy TLS config validated, live 10-language Docker execution, 5 Gemini AI endpoints, browser E2E + reload persistence, PG->MySQL migration drill, and `mysqldump` backup/restore |
 | **Real Ubuntu 24.04 VPS Deployment** | **NOT TESTED** | No VPS provisioned/purchased per constraints; runbook & config prepared & validated |
 | **Publicly Trusted Let's Encrypt HTTPS** | **NOT TESTED** | Local `Caddyfile` validated `0` warnings (`editor.example.com`); live ACME issuance awaits real DNS |
 | **Multi-Tenant Worker VM Isolation** | **NOT TESTED** | Single-host worker socket documented; separate Worker VM migration documented in [docs/CLOUD_DEPLOYMENT_UBUNTU_24.04.md](./CLOUD_DEPLOYMENT_UBUNTU_24.04.md) |
@@ -98,4 +99,4 @@ CodeAnywhere passes all local development, security boundary, multi-language Doc
 
 **Verdict: `READY FOR RESTRICTED TESTER DEPLOYMENT`**
 
-**Justification:** Every implemented feature across authentication, multi-file persistence, 10 Docker execution runtimes, client-side React preview, live Google Gemini AI (`gemini-3.5-flash-lite`), rate limiting, and `docker-compose.prod.yml` container orchestration has been directly verified and passes automated + live regression tests (`65/65` backend tests, `4/4` frontend tests, `0` lint warnings, real backup/restore recovery). However, because a single-host worker still mounts `/var/run/docker.sock` and remote cloud TLS awaits a provisioned VPS + domain, the system is ready for **local demonstration and restricted trusted-tester deployment**, not unrestricted public multi-tenant launch.
+**Justification:** Every implemented feature across authentication, multi-file persistence on **MySQL 8.4 LTS**, 10 Docker execution runtimes, client-side React preview, live Google Gemini AI (`gemini-3.5-flash-lite`), rate limiting, and `docker-compose.prod.yml` container orchestration has been directly verified and passes automated + live regression tests (`66/66` backend tests, `4/4` frontend tests, `0` lint warnings, real PG->MySQL migration drill and `mysqldump` backup/restore recovery). However, because a single-host worker still mounts `/var/run/docker.sock` and remote cloud TLS awaits a provisioned VPS + domain, the system is ready for **local demonstration and restricted trusted-tester deployment**, not unrestricted public multi-tenant launch.
