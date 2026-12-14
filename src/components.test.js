@@ -48,9 +48,12 @@ test("AuthModal renders login dialog, accessible fields, and registration toggle
     })
   );
   assert.match(html, /role="dialog"/);
+  assert.match(html, /role="tablist"/);
   assert.match(html, /Welcome Back/);
+  assert.match(html, /CodeAnywhere Cloud/);
   assert.match(html, /aria-label="Email or username"/);
   assert.match(html, /aria-label="Password"/);
+  assert.match(html, /aria-label="Show password"/);
   assert.match(html, /aria-label="Close authentication modal"/);
   assert.match(html, /aria-label="Sign in with Google"/);
   assert.match(html, /Sign up/);

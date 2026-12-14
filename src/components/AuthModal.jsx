@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { X } from "lucide-react";
-import { editorStyles as s } from "../ideStyles";
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, Terminal, User, X } from "lucide-react";
 
 const GOOGLE_GSI_SRC = "https://accounts.google.com/gsi/client";
 
@@ -32,6 +31,7 @@ export default function AuthModal({ onClose, onAuthSuccess, apiBase = "" }) {
   const [usernameInput, setUsernameInput] = useState("");
   const [identifierInput, setIdentifierInput] = useState("");
   const [passwordInput, setPasswordInput] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState("");
   const [isAuthLoading, setIsAuthLoading] = useState(false);
   const [googleConfig, setGoogleConfig] = useState({ loaded: false, enabled: false, clientId: null });
@@ -39,13 +39,19 @@ export default function AuthModal({ onClose, onAuthSuccess, apiBase = "" }) {
   const [googleSdkError, setGoogleSdkError] = useState(false);
   const googleBtnRef = useRef(null);
 
+  const switchMode = (nextMode) => {
+    if (nextMode === authMode || isAuthLoading) return;
+    setAuthError("");
+    setAuthMode(nextMode);
+  };
+
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !isAuthLoading) onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [onClose, isAuthLoading]);
 
   useEffect(() => {
     let cancelled = false;
@@ -120,7 +126,7 @@ export default function AuthModal({ onClose, onAuthSuccess, apiBase = "" }) {
         window.google.accounts.id.renderButton(googleBtnRef.current, {
           theme,
           size: "large",
-          width: Math.min(356, Math.max(240, googleBtnRef.current.clientWidth || 356)),
+          width: Math.min(384, Math.max(240, googleBtnRef.current.clientWidth || 380)),
           text: authMode === "login" ? "signin_with" : "signup_with",
           shape: "rectangular",
           logo_alignment: "left",
@@ -214,64 +220,200 @@ export default function AuthModal({ onClose, onAuthSuccess, apiBase = "" }) {
     }
   };
 
+  const passwordValid = passwordInput.length >= 8;
+
   return (
-    <div style={{ position: "fixed", top: 0, left: 0, width: "100%", height: "100%", zIndex: 9999, display: "flex", justifyContent: "center", alignItems: "center", background: "rgba(0,0,0,0.6)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", padding: 16 }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" style={{ background: "var(--card-bg)", padding: "36px 32px", borderRadius: 24, width: "100%", maxWidth: 420, border: "1px solid var(--border)", boxShadow: "0 25px 50px -12px rgba(0,0,0,0.5)", position: "relative" }}>
-        <button type="button" onClick={onClose} aria-label="Close authentication modal" style={{ position: "absolute", top: 20, right: 20, background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer" }}><X size={20} /></button>
-        <h2 id="auth-modal-title" style={{ marginBottom: 8, fontSize: "1.75rem", color: "var(--text-primary)", fontWeight: "800", letterSpacing: "-0.5px" }}>
+    <div
+      className="auth-modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isAuthLoading) onClose();
+      }}
+    >
+      <div role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" className="auth-modal-card">
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={isAuthLoading}
+          aria-label="Close authentication modal"
+          className="auth-close-btn"
+        >
+          <X size={18} />
+        </button>
+
+        <div className="auth-brand-pill">
+          <Terminal size={13} />
+          <span>CodeAnywhere Cloud</span>
+        </div>
+
+        <h2
+          id="auth-modal-title"
+          style={{ margin: "0 0 6px", fontSize: "1.65rem", color: "var(--text-primary)", fontWeight: "800", letterSpacing: "-0.5px" }}
+        >
           {authMode === "login" ? "Welcome Back" : "Create Account"}
         </h2>
-        <p style={{ color: "var(--text-secondary)", marginBottom: 22, fontSize: "0.95rem" }}>
-          {authMode === "login" ? "Sign in to sync your workspaces and multi-file projects." : "Register to save and manage your projects."}
+        <p style={{ color: "var(--text-secondary)", margin: "0 0 18px", fontSize: "0.9rem", lineHeight: 1.45 }}>
+          {authMode === "login"
+            ? "Sign in to sync your workspaces, multi-file projects, and runs."
+            : "Create a free workspace account to save and run projects."}
         </p>
 
+        <div role="tablist" aria-label="Authentication mode" className="auth-mode-tabs">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={authMode === "login"}
+            className={`auth-mode-tab ${authMode === "login" ? "active" : ""}`}
+            onClick={() => switchMode("login")}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={authMode === "register"}
+            className={`auth-mode-tab ${authMode === "register" ? "active" : ""}`}
+            onClick={() => switchMode("register")}
+          >
+            Create Account
+          </button>
+        </div>
+
         {authError && (
-          <div style={{ marginBottom: 16, padding: "10px 12px", borderRadius: 10, background: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.35)", color: "#ef4444", fontSize: "0.85rem" }}>
-            {authError}
+          <div
+            role="alert"
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 9,
+              marginBottom: 16,
+              padding: "11px 13px",
+              borderRadius: 12,
+              background: "rgba(239,68,68,0.12)",
+              border: "1px solid rgba(239,68,68,0.35)",
+              color: "#f87171",
+              fontSize: "0.84rem",
+              lineHeight: 1.45,
+            }}
+          >
+            <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+            <span>{authError}</span>
           </div>
         )}
 
         <form onSubmit={handleAuthSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           {authMode === "register" && (
-            <input
-              type="text"
-              required
-              minLength={3}
-              maxLength={50}
-              aria-label="Username"
-              placeholder="Username (letters, digits, _ or -)"
-              value={usernameInput}
-              onChange={(e) => setUsernameInput(e.target.value)}
-              style={s.authInput}
-            />
+            <div className="auth-field-group">
+              <label htmlFor="auth-username" className="auth-field-label">Username</label>
+              <div className="auth-field-wrap">
+                <span className="auth-field-icon"><User size={16} /></span>
+                <input
+                  id="auth-username"
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={50}
+                  autoComplete="username"
+                  aria-label="Username"
+                  placeholder="e.g. sahil_dev"
+                  value={usernameInput}
+                  onChange={(e) => setUsernameInput(e.target.value)}
+                  className="auth-field-input"
+                />
+              </div>
+              <span style={{ fontSize: "0.74rem", color: "var(--text-secondary)" }}>
+                3–50 characters: letters, digits, _ or -
+              </span>
+            </div>
           )}
-          <input
-            type={authMode === "register" ? "email" : "text"}
-            required
-            aria-label={authMode === "register" ? "Email address" : "Email or username"}
-            placeholder={authMode === "register" ? "Email address" : "Email or username"}
-            value={identifierInput}
-            onChange={(e) => setIdentifierInput(e.target.value)}
-            style={s.authInput}
-          />
-          <input
-            type="password"
-            required
-            minLength={8}
-            aria-label="Password"
-            placeholder="Password (min 8 chars)"
-            value={passwordInput}
-            onChange={(e) => setPasswordInput(e.target.value)}
-            style={s.authInput}
-          />
-          <button type="submit" disabled={isAuthLoading} className="cta-btn pulse-glow-btn" style={{ width: "100%", justifyContent: "center", padding: 15, marginTop: 8, borderRadius: 12, border: "none", fontSize: "1rem", fontWeight: "600", opacity: isAuthLoading ? 0.7 : 1 }}>
-            {isAuthLoading ? "Please wait..." : (authMode === "login" ? "Sign In" : "Create Account")}
+
+          <div className="auth-field-group">
+            <label htmlFor="auth-identifier" className="auth-field-label">
+              {authMode === "register" ? "Email address" : "Email or username"}
+            </label>
+            <div className="auth-field-wrap">
+              <span className="auth-field-icon"><Mail size={16} /></span>
+              <input
+                id="auth-identifier"
+                type={authMode === "register" ? "email" : "text"}
+                required
+                autoComplete={authMode === "register" ? "email" : "username"}
+                aria-label={authMode === "register" ? "Email address" : "Email or username"}
+                placeholder={authMode === "register" ? "you@example.com" : "you@example.com or username"}
+                value={identifierInput}
+                onChange={(e) => setIdentifierInput(e.target.value)}
+                className="auth-field-input"
+              />
+            </div>
+          </div>
+
+          <div className="auth-field-group">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <label htmlFor="auth-password" className="auth-field-label">Password</label>
+              {authMode === "register" && passwordInput.length > 0 && (
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    fontSize: "0.74rem",
+                    fontWeight: 600,
+                    color: passwordValid ? "#10b981" : "#f59e0b",
+                  }}
+                >
+                  {passwordValid && <CheckCircle2 size={12} />}
+                  {passwordValid ? "8+ chars ready" : `${8 - passwordInput.length} more chars needed`}
+                </span>
+              )}
+            </div>
+            <div className="auth-field-wrap">
+              <span className="auth-field-icon"><Lock size={16} /></span>
+              <input
+                id="auth-password"
+                type={showPassword ? "text" : "password"}
+                required
+                minLength={8}
+                autoComplete={authMode === "register" ? "new-password" : "current-password"}
+                aria-label="Password"
+                placeholder="Min 8 characters"
+                value={passwordInput}
+                onChange={(e) => setPasswordInput(e.target.value)}
+                className="auth-field-input has-trailing"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="auth-eye-btn"
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isAuthLoading}
+            className="cta-btn pulse-glow-btn"
+            style={{
+              width: "100%",
+              justifyContent: "center",
+              padding: "13px 16px",
+              marginTop: 4,
+              borderRadius: 12,
+              border: "none",
+              fontSize: "0.96rem",
+              fontWeight: "600",
+              opacity: isAuthLoading ? 0.72 : 1,
+            }}
+          >
+            {isAuthLoading && <Loader2 size={16} className="spin" />}
+            <span>{isAuthLoading ? "Please wait..." : (authMode === "login" ? "Sign In" : "Create Account")}</span>
           </button>
         </form>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "18px 0 14px", color: "var(--text-secondary)", fontSize: "0.8rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "18px 0 14px", color: "var(--text-secondary)", fontSize: "0.78rem" }}>
           <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
-          <span>or</span>
+          <span>or continue with</span>
           <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
         </div>
 
@@ -290,41 +432,30 @@ export default function AuthModal({ onClose, onAuthSuccess, apiBase = "" }) {
             disabled={isAuthLoading}
             onClick={handleFallbackGoogleClick}
             aria-label={authMode === "login" ? "Sign in with Google" : "Sign up with Google"}
-            style={{
-              width: "100%",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 10,
-              padding: "12px 16px",
-              borderRadius: 12,
-              border: "1px solid var(--border)",
-              background: "var(--bg-secondary, transparent)",
-              color: "var(--text-primary)",
-              fontSize: "0.95rem",
-              fontWeight: "600",
-              cursor: isAuthLoading ? "not-allowed" : "pointer",
-              opacity: isAuthLoading ? 0.7 : 1,
-            }}
+            className="auth-google-btn"
+            style={{ opacity: isAuthLoading ? 0.7 : 1, cursor: isAuthLoading ? "not-allowed" : "pointer" }}
           >
             <GoogleLogoIcon />
             <span>{authMode === "login" ? "Sign in with Google" : "Sign up with Google"}</span>
           </button>
         )}
 
-        <p style={{ color: "var(--text-secondary)", marginTop: 22, fontSize: "0.85rem", textAlign: "center" }}>
+        <p style={{ color: "var(--text-secondary)", margin: "18px 0 6px", fontSize: "0.85rem", textAlign: "center" }}>
           {authMode === "login" ? "Don't have an account? " : "Already have an account? "}
           <a
             href="#"
-            style={{ color: "#3b82f6", textDecoration: "none", fontWeight: "600" }}
+            style={{ color: "var(--accent)", textDecoration: "none", fontWeight: "600" }}
             onClick={(e) => {
               e.preventDefault();
-              setAuthError("");
-              setAuthMode(authMode === "login" ? "register" : "login");
+              switchMode(authMode === "login" ? "register" : "login");
             }}
           >
             {authMode === "login" ? "Sign up" : "Sign in"}
           </a>
+        </p>
+
+        <p style={{ color: "var(--text-secondary)", margin: 0, fontSize: "0.72rem", textAlign: "center", opacity: 0.78 }}>
+          Secured with JWT + BCrypt · Isolated Docker Workspaces
         </p>
       </div>
     </div>
