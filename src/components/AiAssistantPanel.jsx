@@ -18,7 +18,7 @@ export default function AiAssistantPanel({
         <button type="button" disabled={isAiLoading} onClick={() => onCallAction("optimize")} style={s.aiChipBtn}>Optimize</button>
         <button type="button" disabled={isAiLoading} onClick={() => onCallAction("generate-tests")} style={s.aiChipBtn}>Tests</button>
       </div>
-      <div style={{ flex: 1, padding: 15, overflowY: "auto", fontSize: 13, whiteSpace: "pre-wrap", lineHeight: 1.5 }}>
+      <div style={{ flex: 1, minHeight: 0, padding: 15, overflowY: "auto", fontSize: 13, whiteSpace: "pre-wrap", lineHeight: 1.5 }}>
         {aiResponse || "Ask Gemini anything about your code, or use a quick action above."}
       </div>
       <div style={{ padding: 10, borderTop: "1px solid var(--border)" }}>

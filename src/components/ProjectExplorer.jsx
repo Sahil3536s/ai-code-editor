@@ -35,7 +35,7 @@ export default function ProjectExplorer({
   onDeleteFile,
 }) {
   return (
-    <div style={{ padding: 10, overflowY: "auto", flex: 1, display: "flex", flexDirection: "column", gap: 10 }}>
+    <div style={{ padding: 10, overflowY: "auto", minHeight: 0, flex: 1, display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={s.fileItem} className="active">
         <FileCode size={16} color="var(--accent)" />
         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>

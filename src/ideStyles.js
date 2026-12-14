@@ -1,5 +1,5 @@
 export const editorStyles = {
-  landingContainer: { minHeight: "100vh", display: "flex", flexDirection: "column", background: "var(--bg-primary)" },
+  landingContainer: { height: "100vh", display: "flex", flexDirection: "column", background: "var(--bg-primary)", overflowY: "auto", overflowX: "hidden" },
   topNav: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, padding: "16px 28px" },
   iconBtn: { background: "transparent", border: "1px solid var(--border)", padding: 10, borderRadius: "50%", cursor: "pointer", color: "var(--text-primary)" },
   authInput: { width: "100%", padding: "13px 16px", borderRadius: 12, background: "var(--bg-primary)", border: "2px solid var(--border)", color: "var(--text-primary)", outline: "none", fontSize: "0.95rem" },
@@ -15,14 +15,14 @@ export const editorStyles = {
 
   header: { height: 50, flexShrink: 0, background: "var(--bg-secondary)", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 16px", gap: 10 },
   langSelect: { background: "var(--bg-primary)", color: "var(--text-primary)", border: "1px solid var(--border)", borderRadius: 6, padding: "5px 10px", fontSize: 13, fontWeight: 600, cursor: "pointer", outline: "none" },
-  tabsBar: { display: "flex", alignItems: "center", overflowX: "auto", background: "var(--bg-secondary)", borderBottom: "1px solid var(--border)", flexShrink: 0, height: 34 },
+  tabsBar: { display: "flex", alignItems: "center", overflowX: "auto", overflowY: "hidden", scrollbarWidth: "thin", background: "var(--bg-secondary)", borderBottom: "1px solid var(--border)", flexShrink: 0, height: 34 },
   tabItem: { display: "flex", alignItems: "center", gap: 6, padding: "0 12px", height: "100%", fontSize: 12, cursor: "pointer", borderRight: "1px solid var(--border)", whiteSpace: "nowrap" },
   runBtn: { background: "var(--accent)", color: "white", border: "none", padding: "7px 16px", borderRadius: 6, cursor: "pointer", display: "flex", gap: 6, alignItems: "center", fontWeight: "600", fontSize: 13 },
   outputPanel: { flex: 1, minHeight: 140, borderTop: "1px solid var(--border)", display: "flex", flexDirection: "column", background: "var(--bg-primary)", overflow: "hidden" },
   outputHeader: { padding: "6px 15px", flexShrink: 0, fontSize: 12, fontWeight: "bold", background: "var(--bg-secondary)", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between" },
   engineBadgeDocker: { fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: "rgba(56,189,248,0.15)", color: "#0ea5e9", border: "1px solid rgba(56,189,248,0.3)", letterSpacing: "0.2px" },
   engineBadgePiston: { fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: "rgba(139,92,246,0.15)", color: "var(--accent-secondary)", border: "1px solid rgba(139,92,246,0.3)", letterSpacing: "0.2px" },
-  terminal: { flex: 1, margin: 0, padding: 15, fontFamily: "'JetBrains Mono', monospace", fontSize: 13, lineHeight: 1.5, overflow: "auto", whiteSpace: "pre-wrap" },
+  terminal: { flex: 1, minHeight: 0, margin: 0, padding: 15, fontFamily: "'JetBrains Mono', monospace", fontSize: 13, lineHeight: 1.5, overflow: "auto", whiteSpace: "pre-wrap" },
 
   input: { flex: 1, padding: 8, borderRadius: 4, border: "1px solid var(--border)", outline: "none", background: "var(--bg-primary)", color: "var(--text-primary)", minWidth: 0 },
   sendBtn: { background: "var(--accent)", color: "white", border: "none", width: 35, borderRadius: 4, cursor: "pointer", display: "flex", justifyContent: "center", alignItems: "center" },

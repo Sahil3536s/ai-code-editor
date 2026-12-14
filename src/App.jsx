@@ -950,6 +950,13 @@ function EditorPage({
                 smoothScrolling: true,
                 wordWrap: "on",
                 cursorBlinking: "smooth",
+                scrollbar: {
+                  vertical: "auto",
+                  horizontal: "auto",
+                  verticalScrollbarSize: 10,
+                  horizontalScrollbarSize: 10,
+                  useShadows: false,
+                },
               }}
             />
           </div>
