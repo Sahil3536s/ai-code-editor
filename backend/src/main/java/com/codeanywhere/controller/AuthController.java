@@ -1,6 +1,8 @@
 package com.codeanywhere.controller;
 
+import com.codeanywhere.dto.AuthProvidersResponse;
 import com.codeanywhere.dto.AuthResponse;
+import com.codeanywhere.dto.GoogleLoginRequest;
 import com.codeanywhere.dto.LoginRequest;
 import com.codeanywhere.dto.RegisterRequest;
 import com.codeanywhere.dto.UserDto;
@@ -37,6 +39,12 @@ public class AuthController {
         this.userRepository = userRepository;
     }
 
+    @GetMapping("/providers")
+    @Operation(summary = "List configured authentication providers for login")
+    public ResponseEntity<AuthProvidersResponse> providers() {
+        return ResponseEntity.ok(authService.getProviders());
+    }
+
     @PostMapping("/register")
     @Operation(summary = "Register a new user account")
     public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
@@ -47,6 +55,12 @@ public class AuthController {
     @Operation(summary = "Authenticate with email or username and obtain a JWT token")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
         return ResponseEntity.ok(authService.login(request));
+    }
+
+    @PostMapping("/google")
+    @Operation(summary = "Authenticate using a verified Google ID token and obtain a JWT token")
+    public ResponseEntity<AuthResponse> googleLogin(@Valid @RequestBody GoogleLoginRequest request) {
+        return ResponseEntity.ok(authService.loginWithGoogle(request));
     }
 
     @GetMapping("/me")

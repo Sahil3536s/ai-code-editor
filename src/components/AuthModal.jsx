@@ -1,6 +1,31 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { X } from "lucide-react";
 import { editorStyles as s } from "../ideStyles";
+
+const GOOGLE_GSI_SRC = "https://accounts.google.com/gsi/client";
+
+function GoogleLogoIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+      />
+    </svg>
+  );
+}
 
 export default function AuthModal({ onClose, onAuthSuccess, apiBase = "" }) {
   const [authMode, setAuthMode] = useState("login");
@@ -9,6 +34,10 @@ export default function AuthModal({ onClose, onAuthSuccess, apiBase = "" }) {
   const [passwordInput, setPasswordInput] = useState("");
   const [authError, setAuthError] = useState("");
   const [isAuthLoading, setIsAuthLoading] = useState(false);
+  const [googleConfig, setGoogleConfig] = useState({ loaded: false, enabled: false, clientId: null });
+  const [googleButtonReady, setGoogleButtonReady] = useState(false);
+  const [googleSdkError, setGoogleSdkError] = useState(false);
+  const googleBtnRef = useRef(null);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -17,6 +46,139 @@ export default function AuthModal({ onClose, onAuthSuccess, apiBase = "" }) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${apiBase}/api/auth/providers`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        const enabled = Boolean(data?.google?.enabled && data?.google?.clientId);
+        setGoogleConfig({
+          loaded: true,
+          enabled,
+          clientId: enabled ? data.google.clientId : null,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setGoogleConfig({ loaded: true, enabled: false, clientId: null });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiBase]);
+
+  const handleGoogleCredential = useCallback(
+    async (response) => {
+      const idToken = response?.credential;
+      if (!idToken) {
+        setAuthError("Google Sign-In did not return an identity token.");
+        return;
+      }
+      setAuthError("");
+      setIsAuthLoading(true);
+      try {
+        const res = await fetch(`${apiBase}/api/auth/google`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ idToken }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setAuthError(data.error || "Google Sign-In failed.");
+          return;
+        }
+        onAuthSuccess(data.token, data.user);
+      } catch {
+        setAuthError("Unable to connect to authentication server.");
+      } finally {
+        setIsAuthLoading(false);
+      }
+    },
+    [apiBase, onAuthSuccess]
+  );
+
+  useEffect(() => {
+    if (!googleConfig.enabled || !googleConfig.clientId) {
+      setGoogleButtonReady(false);
+      return;
+    }
+
+    let cancelled = false;
+
+    const renderGoogleButton = () => {
+      if (cancelled || !googleBtnRef.current || !window.google?.accounts?.id) return;
+      try {
+        window.google.accounts.id.initialize({
+          client_id: googleConfig.clientId,
+          callback: handleGoogleCredential,
+        });
+        googleBtnRef.current.innerHTML = "";
+        const theme = document.documentElement.getAttribute("data-theme") === "dark" ? "filled_black" : "outline";
+        window.google.accounts.id.renderButton(googleBtnRef.current, {
+          theme,
+          size: "large",
+          width: Math.min(356, Math.max(240, googleBtnRef.current.clientWidth || 356)),
+          text: authMode === "login" ? "signin_with" : "signup_with",
+          shape: "rectangular",
+          logo_alignment: "left",
+        });
+        setGoogleButtonReady(true);
+        setGoogleSdkError(false);
+      } catch {
+        setGoogleButtonReady(false);
+        setGoogleSdkError(true);
+      }
+    };
+
+    if (window.google?.accounts?.id) {
+      renderGoogleButton();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    let script = document.querySelector(`script[src="${GOOGLE_GSI_SRC}"]`);
+    const onLoad = () => renderGoogleButton();
+    const onError = () => {
+      if (!cancelled) {
+        setGoogleButtonReady(false);
+        setGoogleSdkError(true);
+      }
+    };
+
+    if (!script) {
+      script = document.createElement("script");
+      script.src = GOOGLE_GSI_SRC;
+      script.async = true;
+      script.defer = true;
+      document.head.appendChild(script);
+    }
+
+    script.addEventListener("load", onLoad);
+    script.addEventListener("error", onError);
+
+    return () => {
+      cancelled = true;
+      script.removeEventListener("load", onLoad);
+      script.removeEventListener("error", onError);
+    };
+  }, [googleConfig.enabled, googleConfig.clientId, authMode, handleGoogleCredential]);
+
+  const handleFallbackGoogleClick = () => {
+    if (isAuthLoading) return;
+    if (googleSdkError) {
+      setAuthError("Unable to load Google Sign-In script. Check network access or disable blockers and try again.");
+      return;
+    }
+    if (!googleConfig.loaded) {
+      setAuthError("Checking Google Sign-In availability. Please try again in a moment.");
+      return;
+    }
+    setAuthError("Google Sign-In is not configured on this server yet. Set GOOGLE_CLIENT_ID in the server environment to enable it.");
+  };
 
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
@@ -106,6 +268,50 @@ export default function AuthModal({ onClose, onAuthSuccess, apiBase = "" }) {
             {isAuthLoading ? "Please wait..." : (authMode === "login" ? "Sign In" : "Create Account")}
           </button>
         </form>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "18px 0 14px", color: "var(--text-secondary)", fontSize: "0.8rem" }}>
+          <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
+          <span>or</span>
+          <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
+        </div>
+
+        <div
+          ref={googleBtnRef}
+          style={{
+            display: googleButtonReady ? "flex" : "none",
+            justifyContent: "center",
+            width: "100%",
+            minHeight: 44,
+          }}
+        />
+        {!googleButtonReady && (
+          <button
+            type="button"
+            disabled={isAuthLoading}
+            onClick={handleFallbackGoogleClick}
+            aria-label={authMode === "login" ? "Sign in with Google" : "Sign up with Google"}
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 10,
+              padding: "12px 16px",
+              borderRadius: 12,
+              border: "1px solid var(--border)",
+              background: "var(--bg-secondary, transparent)",
+              color: "var(--text-primary)",
+              fontSize: "0.95rem",
+              fontWeight: "600",
+              cursor: isAuthLoading ? "not-allowed" : "pointer",
+              opacity: isAuthLoading ? 0.7 : 1,
+            }}
+          >
+            <GoogleLogoIcon />
+            <span>{authMode === "login" ? "Sign in with Google" : "Sign up with Google"}</span>
+          </button>
+        )}
+
         <p style={{ color: "var(--text-secondary)", marginTop: 22, fontSize: "0.85rem", textAlign: "center" }}>
           {authMode === "login" ? "Don't have an account? " : "Already have an account? "}
           <a

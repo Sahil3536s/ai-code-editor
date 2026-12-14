@@ -76,10 +76,23 @@ class MySqlTestcontainersIntegrationTest {
     @Test
     void runsFlywayMigrationsAndPersistsLargeContentAndCaseSensitivePathsOnMySql84() {
         Integer flywaySuccessCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('1', '2') AND success = 1",
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('1', '2', '3') AND success = 1",
                 Integer.class
         );
-        assertThat(flywaySuccessCount).isEqualTo(2);
+        assertThat(flywaySuccessCount).isEqualTo(3);
+
+        User googleUser = new User();
+        googleUser.setUsername("google_tc_user");
+        googleUser.setEmail("google.tc@example.com");
+        googleUser.setPasswordHash(null);
+        googleUser.setAuthProvider("GOOGLE");
+        googleUser.setGoogleSub("tc-google-sub-123");
+        User savedGoogleUser = userRepository.saveAndFlush(googleUser);
+        assertThat(userRepository.findByGoogleSub("tc-google-sub-123"))
+                .isPresent()
+                .get()
+                .extracting(User::getId)
+                .isEqualTo(savedGoogleUser.getId());
 
         String filePathCollation = jdbcTemplate.queryForObject(
                 "SELECT COLLATION_NAME FROM information_schema.columns " +

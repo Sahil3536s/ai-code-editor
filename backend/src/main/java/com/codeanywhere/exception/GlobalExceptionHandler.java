@@ -56,6 +56,13 @@ public class GlobalExceptionHandler {
                 .body(AiResponse.fail(null, ex.getMessage()));
     }
 
+    @ExceptionHandler(GoogleAuthUnavailableException.class)
+    public ResponseEntity<ApiError> handleGoogleAuthUnavailable(GoogleAuthUnavailableException ex, HttpServletRequest req) {
+        return ResponseEntity
+                .status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ApiError.of(503, "GOOGLE_AUTH_UNAVAILABLE", ex.getMessage(), req.getRequestURI()));
+    }
+
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiError> handleResourceNotFound(ResourceNotFoundException ex, HttpServletRequest req) {
         return ResponseEntity

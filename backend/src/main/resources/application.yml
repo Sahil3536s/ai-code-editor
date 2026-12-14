@@ -92,6 +92,11 @@ app:
     max-error-bytes: ${GEMINI_MAX_ERROR_BYTES:16384}
     max-response-bytes: ${GEMINI_MAX_RESPONSE_BYTES:65536}
 
+  google:
+    client-id: ${GOOGLE_CLIENT_ID:}
+    jwks-url: ${GOOGLE_JWKS_URL:https://www.googleapis.com/oauth2/v3/certs}
+    timeout-ms: ${GOOGLE_AUTH_TIMEOUT_MS:5000}
+
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     execute-per-minute: ${RATE_LIMIT_EXECUTE:15}

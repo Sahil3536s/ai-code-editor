@@ -77,9 +77,9 @@ public class SecurityConfig {
                 )
                 .authorizeHttpRequests(auth -> {
                     auth.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll();
-                    auth.requestMatchers(HttpMethod.GET, "/", "/api/health", "/api/languages").permitAll();
+                    auth.requestMatchers(HttpMethod.GET, "/", "/api/health", "/api/languages", "/api/auth/providers").permitAll();
                     auth.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/info").permitAll();
-                    auth.requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll();
+                    auth.requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/google").permitAll();
 
                     if (executionProperties.isWorkerEnabled()) {
                         auth.requestMatchers("/internal/**").permitAll();
